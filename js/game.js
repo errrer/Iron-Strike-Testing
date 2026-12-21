@@ -1,26 +1,26 @@
 import * as THREE from 'three';
-import { MOD } from './supermod.js?v=0.27.0';
-import { canon } from './keybinds.js?v=0.27.0';
-import { WEAPONS, PRIMARIES, SECONDARIES, KNIVES, withAtt, cleanMask, CAMOS, randomMask } from './weapons.js?v=0.27.0';
-import { buildGun, makeEnv, camoQ } from './gunmodels.js?v=0.27.0';
-import { buildMap } from './maps.js?v=0.27.0';
-import { Colliders, NavGraph, GRAVITY, raySphere, rayAABB } from './physics.js?v=0.27.0';
-import { buildWorld } from './world.js?v=0.27.0';
-import { Bot } from './bots.js?v=0.27.0';
-import { makeRichtofen, richtofenReady } from './easter.js?v=0.27.0';
-import { buildSoldier, SKIN } from './soldier.js?v=0.27.0';
-import { animateSoldier, animateZombie, resetJoints } from './anim.js?v=0.27.0';
-import { Zombies, PERKS } from './zombies.js?v=0.27.0';
-import { BattleRoyale } from './br.js?v=0.27.0';
-import { inspectFor, inspectPose } from './inspect.js?v=0.27.0';
-import { Ragdoll, makeRagdoll } from './ragdoll.js?v=0.27.0';
-import { Progress, XP_REWARD, UNLOCK, rankName } from './progress.js?v=0.27.0';
-import { Objectives } from './objectives.js?v=0.27.0';
-import { Utilities } from './utils.js?v=0.27.0';
-import { Streaks, STREAKS } from './streaks.js?v=0.27.0';
-import { GoreX } from './gorex.js?v=0.27.0';
-import { armsReady, makeArms } from './arms.js?v=0.27.0';
-import { Gore } from './gore.js?v=0.27.0';
+import { MOD } from './supermod.js?v=0.28.0';
+import { canon } from './keybinds.js?v=0.28.0';
+import { WEAPONS, PRIMARIES, SECONDARIES, KNIVES, withAtt, cleanMask, CAMOS, randomMask } from './weapons.js?v=0.28.0';
+import { buildGun, makeEnv, camoQ } from './gunmodels.js?v=0.28.0';
+import { buildMap } from './maps.js?v=0.28.0';
+import { Colliders, NavGraph, GRAVITY, raySphere, rayAABB } from './physics.js?v=0.28.0';
+import { buildWorld } from './world.js?v=0.28.0';
+import { Bot } from './bots.js?v=0.28.0';
+import { makeRichtofen, richtofenReady } from './easter.js?v=0.28.0';
+import { buildSoldier, SKIN } from './soldier.js?v=0.28.0';
+import { animateSoldier, animateZombie, resetJoints } from './anim.js?v=0.28.0';
+import { Zombies, PERKS } from './zombies.js?v=0.28.0';
+import { BattleRoyale } from './br.js?v=0.28.0';
+import { inspectFor, inspectPose } from './inspect.js?v=0.28.0';
+import { Ragdoll, makeRagdoll } from './ragdoll.js?v=0.28.0';
+import { Progress, XP_REWARD, UNLOCK, rankName } from './progress.js?v=0.28.0';
+import { Objectives } from './objectives.js?v=0.28.0';
+import { Utilities } from './utils.js?v=0.28.0';
+import { Streaks, STREAKS } from './streaks.js?v=0.28.0';
+import { GoreX } from './gorex.js?v=0.28.0';
+import { armsReady, makeArms } from './arms.js?v=0.28.0';
+import { Gore } from './gore.js?v=0.28.0';
 
 const pick3 = (a) => a[Math.floor(Math.random() * a.length)];
 const V3 = THREE.Vector3;
@@ -110,7 +110,7 @@ export class Game {
     this.net = null; this.hist = []; this.richtofen = false;
     this.knifeId = 'k_combat'; this.knifeOut = false; this.swing = null; this.vHeld = false; this.vHandled = false; this.vDownT = 0;
     this.vmS = { sprint: 0, strafe: 0, land: 0, slide: 0, cycle: 0, inspectT: 0, lastVy: 0, wasGround: true, rand: 0, shake: 0, slk: 0, mvk: 0, cuePh: -1, cueShell: 0, use: 0, streakT: 0 };
-    this.vmCache = {};
+    this.vmCache = {}; this.vr = null; this.vrAim = null;          // VR (js/vr.js) sets these when a headset session is running
     this.resize();
     this.bindEvents();
   }
@@ -164,9 +164,9 @@ export class Game {
     document.addEventListener('wheel', (e) => { if (this.state === 'playing' && this.player) { if (this.knifeOut) this.stowKnife(); else this.switchWeapon(this.player, 1 - this.player.cur); } }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (!locked && this.state === 'playing') this.pause();
+      if (!locked && this.state === 'playing' && !(this.vr && this.vr.active)) this.pause();
     });
-    document.addEventListener('pointerlockerror', () => { if (this.state === 'playing') this.pause(); });
+    document.addEventListener('pointerlockerror', () => { if (this.state === 'playing' && !(this.vr && this.vr.active)) this.pause(); });
   }
 
   // graphics presets (Graphics setting). LOW really cuts work: half-res render, no shadows, no extra point lights,
@@ -295,6 +295,7 @@ export class Game {
   }
 
   resize() {
+    if (this.vr && this.vr.presenting) return;
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.canvas.style.width = '100%'; this.canvas.style.height = '100%';
@@ -310,7 +311,7 @@ export class Game {
     this.mouseDX += dx; this.mouseDY = (this.mouseDY || 0) + dy;
   }
 
-  lock() { if (this.touchMode) return; try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* ignore */ } }
+  lock() { if (this.touchMode || (this.vr && this.vr.active)) return; try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* ignore */ } }
 
   pause() { if (this.state !== 'playing') return; if (this.zm) this.zm.localUse(false); if (this.br) this.br.localUse(false); this.state = 'paused'; this.keys = {}; this.fireHeld = false; this.adsHeld = false; this.adsKey = false; this.breath = 1; this.breathEx = 0; this.hud.showPause(true); { const t = document.getElementById('pauseTitle'), c = document.getElementById('pauseClasses'); if (t) t.textContent = this.net ? 'MENU - MATCH KEEPS RUNNING' : 'PAUSED'; if (c) c.style.display = this.mode.gg ? 'none' : ''; } if (this.onPause) this.onPause(); }
   resume() { if (this.state !== 'paused') return; this.state = 'playing'; this.hud.showPause(false); this.lock(); }
@@ -367,6 +368,7 @@ export class Game {
     this.zm = mode.zm ? new Zombies(this) : null;
     this.setPlayerVm();
     this.state = 'playing';
+    if (this.vr && this.vr.presenting) { this.vr.leaveLobby(); this.vr.onStart(); }
     this.keys = {}; this.fireHeld = false; this.adsHeld = false; this.adsKey = false; this.breath = 1; this.breathEx = 0;
     this.lock();
     this.sound.init();
@@ -604,6 +606,7 @@ export class Game {
     this.zm = this.mode.zm ? new Zombies(this) : null;
     this.setPlayerVm();
     this.state = 'playing';
+    if (this.vr && this.vr.presenting) { this.vr.leaveLobby(); this.vr.onStart(); }
     this.keys = {}; this.fireHeld = false; this.adsHeld = false; this.adsKey = false; this.breath = 1; this.breathEx = 0;
     this.lock();
     this.sound.init();
@@ -873,6 +876,7 @@ export class Game {
   setPlayerVm() {
     const p = this.player; if (!p) return;
     this.vmPending = false;
+    if (this.vr && this.vr.presenting) return;                    // VR draws the gun in your hands instead of a viewmodel
     for (const c of [...this.vmRoot.children]) this.vmRoot.remove(c);
     const w = this.vmWeapon();
     const key = `${w.id}:${w.attMask || 0}`;
@@ -997,6 +1001,7 @@ export class Game {
   frame(dt) {
     dt = Math.min(dt, 0.05);
     if (this.race && this.race.active) { this.race.frame(dt); return; }
+    if (this.vr && this.vr.presenting && (!this.scene || this.state === 'menu')) { this.vr.renderLobby(dt); return; }
     if (!this.scene) return;
     if (this.gfxQ.lambert && (this.gfxT = (this.gfxT || 0) - dt) <= 0) { this.gfxT = 2.5; this.gfxSweep(); }     // low: keep swapping materials on freshly spawned meshes (bots, props)
     if (this.state === 'playing' || (this.net && this.state === 'paused')) this.update(dt);
@@ -1008,6 +1013,7 @@ export class Game {
     this.time += dt;
     this.matchT += dt;
     const p = this.player;
+    if (this.vr && this.vr.presenting) this.vr.preUpdate(dt);
     // countdown
     if (this.matchT < 0) {
       const c = Math.ceil(-this.matchT);
@@ -1164,7 +1170,7 @@ export class Game {
     if (!list.length) gr.bleed(() => this.stumpPos(v, { x: 0, y: 1.25, z: -0.1 }), 1.4, 0.7);   // torso wound
   }
 
-  canFire(a) { return a.alive && this.matchT >= 0 && a.switchT <= 0 && !(a.sprintRecover > 0) && !a.reloading && !a.mantle && a.fireCd <= 0 && a.ammo[a.cur].mag > 0; }
+  canFire(a) { return a.alive && !a.vrNeedCharge && this.matchT >= 0 && a.switchT <= 0 && !(a.sprintRecover > 0) && !a.reloading && !a.mantle && a.fireCd <= 0 && a.ammo[a.cur].mag > 0; }
 
   // ---- melee: tap V = quick lunge with your knife (one hit kills), hold V = take the knife out (LMB slashes), tap/1/2 to put it away
   knifeW() {                                               // the equipped knife (with its camo / skin, if any, as an attachment mask the model builder paints)
@@ -1199,7 +1205,7 @@ export class Game {
     if (s.t >= s.dur) { this.swing = null; if (!this.knifeOut) this.setPlayerVm(); }
   }
   meleeStrike(p, dmg, quick) {
-    const kw = this.knifeW(), d = this.dirFrom(p.yaw, p.pitch, new V3()), ox = p.pos.x, oy = p.pos.y + p.eye, oz = p.pos.z;
+    const kw = this.knifeW(), va = this.vrAim, d = va ? va.d.clone() : this.dirFrom(p.yaw, p.pitch, new V3()), ox = va ? va.o.x : p.pos.x, oy = va ? va.o.y : p.pos.y + p.eye, oz = va ? va.o.z : p.pos.z;
     const w = { ...kw, dmg, range: [kw.maxD, kw.maxD], minMul: 1, hs: 1 };
     const end = this.hitscan(p, ox, oy, oz, d, w, 1);
     const idx = Math.max(0, KNIVES.indexOf(kw.id));
@@ -1266,10 +1272,11 @@ export class Game {
     am.mag--; if (a.isPlayer && MOD.infAmmo) am.mag++;
     this.hearShot(a, w);
     a.fireCd = 60 / w.rpm / ((a.perks & 8) ? 1.4 : 1) / (a.isPlayer ? MOD.fireRate : 1); a.lastShot = this.time;
-    const eyeH = a.isPlayer ? a.eye : 1.6;
-    const ox = a.pos.x, oy = a.pos.y + eyeH, oz = a.pos.z;
+    const eyeH = a.isPlayer ? a.eye : 1.6, va = a.isPlayer && this.vrAim;
+    let ox = a.pos.x, oy = a.pos.y + eyeH, oz = a.pos.z;
     const rx = Math.cos(a.yaw), rz = -Math.sin(a.yaw);
-    const mu = { x: ox + dir.x * 0.8 + rx * 0.2, y: oy - 0.18 + dir.y * 0.8, z: oz + dir.z * 0.8 + rz * 0.2 };
+    let mu = { x: ox + dir.x * 0.8 + rx * 0.2, y: oy - 0.18 + dir.y * 0.8, z: oz + dir.z * 0.8 + rz * 0.2 };
+    if (va) { ox = va.o.x; oy = va.o.y; oz = va.o.z; mu = { x: ox, y: oy, z: oz }; }                  // VR: bullets leave the muzzle of the gun in your hands
     const d = new V3(), ends = [], dirs = [];
     for (let i = 0; i < w.pellets; i++) {
       this.spreadDir(dir, spread, d);
@@ -1547,8 +1554,8 @@ export class Game {
   playerShoot(p, ads) {
     const w = p.weapon;
     const spread = MOD.noSpread ? 0 : this.currentSpread(p);
-    let dir = this.dirFrom(p.yaw + (this.swX || 0), p.pitch + (this.swY || 0), new V3());
-    if (this.tp) {
+    let dir = this.vrAim ? this.vrAim.d.clone() : this.dirFrom(p.yaw + (this.swX || 0), p.pitch + (this.swY || 0), new V3());
+    if (this.tp && !this.vrAim) {
       // third person: bullets leave the player's eye but must land where the (offset) camera crosshair points
       const cp = this.camera.position, t = this.aimDistance(cp, dir, p, 150);
       const ex = p.pos.x, ey = p.pos.y + p.eye, ez = p.pos.z;
@@ -1556,6 +1563,7 @@ export class Game {
     }
     this.fireShot(p, dir, spread, 1);
     p.heat = Math.min(1, p.heat + 0.12);
+    if (this.vrAim && this.vr) { this.vr.onShot(w); this.flashLight.intensity = 0; this.flashT = 0.045; return; }      // VR: the recoil is felt in your hands, the view never moves
     // every shot rolls its own recoil: random climb (sometimes a big jolt), and a horizontal drift that random-walks through a burst
     const big = Math.random() < 0.12 ? 1.5 : 1;
     const kick = MOD.noRecoil ? 0 : w.recoil * (0.5 + Math.random() * 1.0) * big * (1 - p.ads * 0.3) * (p.heat < 0.14 ? 1.3 : 1);      // the first round of a burst kicks hardest
@@ -1626,6 +1634,7 @@ export class Game {
   }
 
   render(dt) {
+    if (this.vr && this.vr.presenting) { this.vr.render(dt); return; }
     const p = this.player, cam = this.camera;
     let bob = 0, roll = 0, eye = p.eye;
     if (!p.alive) { eye = Math.max(0.35, p.eye - p.deathT * 1.6); roll = Math.min(0.9, p.deathT * 2); }

@@ -1,25 +1,26 @@
-import { Game, MODES, mpMode } from './game.js?v=0.27.0';
-import { Net, cleanCode, cleanName } from './net.js?v=0.27.0';
-import { UTILS, UTIL_IDS } from './utils.js?v=0.27.0';
-import { watchForEgg, watchWord } from './easter.js?v=0.27.0';
-import { Azam } from './azam.js?v=0.27.0';
-import { HUD, XH_STYLES, cleanXh, styleCrosshair } from './hud.js?v=0.27.0';
-import { Sound } from './audio.js?v=0.27.0';
-import { WEAPONS, PRIMARIES, SECONDARIES, weaponStats, withAtt, KNIVES, CAMOS, cleanMask, migrateOldMask, camoOf, attList, skinOf, SKINS, RARITY } from './weapons.js?v=0.27.0';
-import { loadArms } from './arms.js?v=0.27.0';
-import { loadModels, tickCamos } from './gunmodels.js?v=0.27.0';
-import { loadProps } from './props.js?v=0.27.0';
-import { MAP_IDS, MAP_INFO, ZM_MAPS } from './maps.js?v=0.27.0';
-import { rankName, UNLOCK, gunPrice } from './progress.js?v=0.27.0';
-import { initMapMaker } from './mapmaker.js?v=0.27.0';
-import { RaceMode } from './race.js?v=0.27.0';
-import { initSupermod, MOD } from './supermod.js?v=0.27.0';
-import { initKeybinds } from './keybinds.js?v=0.27.0';
-import { Gunsmith } from './gunsmith.js?v=0.27.0';
-import { SkinsUI } from './skinsui.js?v=0.27.0';
-import { WeaponPreview } from './wpreview.js?v=0.27.0';
-import { initTouch, blockZoom } from './touch.js?v=0.27.0';
-import { initGamepad } from './gamepad.js?v=0.27.0';
+import { Game, MODES, mpMode } from './game.js?v=0.28.0';
+import { Net, cleanCode, cleanName } from './net.js?v=0.28.0';
+import { UTILS, UTIL_IDS } from './utils.js?v=0.28.0';
+import { watchForEgg, watchWord } from './easter.js?v=0.28.0';
+import { Azam } from './azam.js?v=0.28.0';
+import { HUD, XH_STYLES, cleanXh, styleCrosshair } from './hud.js?v=0.28.0';
+import { Sound } from './audio.js?v=0.28.0';
+import { WEAPONS, PRIMARIES, SECONDARIES, weaponStats, withAtt, KNIVES, CAMOS, cleanMask, migrateOldMask, camoOf, attList, skinOf, SKINS, RARITY } from './weapons.js?v=0.28.0';
+import { loadArms } from './arms.js?v=0.28.0';
+import { loadModels, tickCamos } from './gunmodels.js?v=0.28.0';
+import { loadProps } from './props.js?v=0.28.0';
+import { MAP_IDS, MAP_INFO, ZM_MAPS } from './maps.js?v=0.28.0';
+import { rankName, UNLOCK, gunPrice } from './progress.js?v=0.28.0';
+import { initMapMaker } from './mapmaker.js?v=0.28.0';
+import { RaceMode } from './race.js?v=0.28.0';
+import { initSupermod, MOD } from './supermod.js?v=0.28.0';
+import { initKeybinds } from './keybinds.js?v=0.28.0';
+import { Gunsmith } from './gunsmith.js?v=0.28.0';
+import { SkinsUI } from './skinsui.js?v=0.28.0';
+import { WeaponPreview } from './wpreview.js?v=0.28.0';
+import { initTouch, blockZoom } from './touch.js?v=0.28.0';
+import { initGamepad } from './gamepad.js?v=0.28.0';
+import { VR } from './vr.js?v=0.28.0';
 
 const $ = (id) => document.getElementById(id);
 
@@ -519,18 +520,39 @@ watchWord('azam', () => { azam.set(!azam.on); toast(azam.on ? 'AZAM MODE ACTIVAT
 watchForEgg(() => { game.setRichtofen(!game.richtofen); toast(game.richtofen ? 'EASTER EGG ACTIVATED' : 'EASTER EGG OFF'); });
 
 // ---------------- loop ----------------
-let last = performance.now();
-function loop(now) {
-  const dt = (now - last) / 1000; last = now;
+let last = performance.now(), rafId = 0;
+function step(now) {
+  const dt = Math.max(0, (now - last) / 1000); last = now;
   try { game.frame(dt); } catch (err) { console.error(err); }
   if ((game.settings.gfx || 'high') !== 'low') tickCamos(Math.min(dt, 0.1));
   if (cfg.fps) { fpsAcc += dt; fpsN++; if (fpsAcc >= 0.5) { $('fpsBox').textContent = Math.round(fpsN / fpsAcc) + ' FPS'; fpsAcc = 0; fpsN = 0; } }
   if (gsm && gsm.open) gsm.tick(Math.min(dt, 0.1));
   if (skm && skm.open) skm.tick(Math.min(dt, 0.1));
   else if (wprev && !$('menu').classList.contains('hidden')) { try { wprev.tick(Math.min(dt, 0.1)); } catch (e) { wprev.ok = false; } }
-  requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
+function loop(now) { rafId = 0; step(now); if (!(game.vr && game.vr.presenting)) kick(); }
+function kick() { if (!rafId) rafId = requestAnimationFrame(loop); }
+kick();
+
+// ---------------- VR (WebXR headsets; js/vr.js) ----------------
+{
+  const vr = new VR(game, cfg.vr); game.vr = vr;
+  vr.hooks = {
+    step: (t) => { if (last > t) last = t; step(t); },                                        // the headset drives the frame loop while a session is running
+    raf: () => { last = performance.now(); kick(); },
+    save: (o) => { cfg.vr = { ...o }; save(); },
+    deploy: () => deploy(), zombies: () => zmDeploy(), menu: () => toMenu(),
+  };
+  const btn = $('lVR');
+  VR.supported().then((ok) => {
+    if (!btn || !ok) return;
+    btn.classList.remove('hidden');
+    btn.addEventListener('click', async () => {
+      try { sound.init(); sound.resume(); await vr.enter(); } catch (e) { toast('Could not start VR: ' + ((e && e.message) || e)); }
+    });
+  });
+  window.__vr = vr;
+}
 
 // unlock-all toggle + initial rank display
 {

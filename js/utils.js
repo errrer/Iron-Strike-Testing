@@ -27,6 +27,19 @@ export class Utilities {
     g.sound.beep(false); g.hud.center(`${u.name.toUpperCase()} OUT`, 0.6);
     return true;
   }
+  // VR: throw utility `slot` from a hand, at the hand's own position and velocity
+  throwFrom(slot, pos, vel) {
+    const g = this.g, p = g.player; if (!p || !p.alive || g.ended || g.net) return false;
+    if (!p.utilLeft) this.refill();
+    if (!p.utilLeft[slot]) return false;
+    const id = (g.utilIds || ['frag', 'flash'])[slot] || 'frag', u = UTILS[id]; if (!u) return false;
+    p.utilLeft[slot] = 0;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshStandardMaterial({ color: u.color, metalness: 0.5, roughness: 0.5 }));
+    m.position.set(pos.x, pos.y, pos.z); this.group.add(m);
+    this.items.push({ id, m, v: new THREE.Vector3(vel.x, vel.y, vel.z), t: u.fuse, owner: p });
+    g.sound.beep(false);
+    return true;
+  }
   // a bot throws utility `slot` (id from its own pair) at a point: lobbed so it lands there
   throwFor(a, slot, tp) {
     const g = this.g, id = a.utilIds[slot], u = UTILS[id]; if (!u || !a.utilLeft[slot]) return false; a.utilLeft[slot] = 0;

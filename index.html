@@ -9,8 +9,8 @@
 <meta name="theme-color" content="#0b0f14">
 <title>IRON STRIKE - 3D Tactical Shooter</title>
 <meta name="description" content="A free browser-based 3D first-person shooter with 4 maps, Team Deathmatch, 1v1 and Free-For-All, and 8 weapons. Built with Three.js.">
-<link rel="stylesheet" href="css/style.css?v=0.27.0">
-<link rel="stylesheet" href="css/mw3.css?v=0.27.0">
+<link rel="stylesheet" href="css/style.css?v=0.28.0">
+<link rel="stylesheet" href="css/mw3.css?v=0.28.0">
 <div id="sm" class="sm hidden"><div class="sm-box"><h2>SUPERMOD</h2><p class="hint">Secret mod menu. Pick your mods, then choose how long they last.</p><div id="smList" class="sm-list"></div><button id="smMax" class="btn" type="button">MAX RANK NOW</button><p id="smNote" class="sm-note"></p><div class="sm-foot"><button id="smSession" class="btn primary" type="button">APPLY - UNTIL GAME CLOSES</button><button id="smPerm" class="btn primary" type="button">APPLY - PERMANENT</button></div><div class="sm-foot"><button id="smReset" class="btn" type="button">RESET ALL</button><button id="smClose" class="btn" type="button">CLOSE</button></div></div></div>
 <div id="kb" class="kb hidden"><div class="kb-box"><h2>KEYBINDS</h2><p class="hint">Click a key, then press the new one. Backspace = back to default, Esc = cancel. Mouse: LMB fire, RMB aim.</p><div id="kbList" class="kb-list"></div><div class="kb-foot"><button id="kbReset" class="btn" type="button">RESET ALL</button><button id="kbClose" class="btn primary" type="button">DONE</button></div></div></div>
 <div id="gs" class="gs hidden" tabindex="-1">
@@ -136,6 +136,7 @@
     <button id="lOnline" class="cn mp" type="button" data-d="Create a room and send the 6-letter code to your friends, or enter their code to join. Works peer-to-peer, no account needed."><span>ONLINE</span><small>FRIENDS</small></button>
     <button id="lMP" class="cn mp" type="button" data-d="Team Deathmatch, Free For All, 1v1, Domination, Hardpoint, Kill Confirmed, Search &amp; Destroy and sandbox against bots, with full loadout and class editing."><span>PLAY VS BOTS</span></button>
     <button id="lZM" class="cn zm" type="button" data-d="Hold out against endless rounds of the undead. Board up windows, buy weapons off the wall, open doors, drink perks and try the Mystery Box. Solo or 4-player online co-op."><span>ZOMBIES</span><small>SOLO / CO-OP</small></button>
+    <button id="lVR" class="cn hidden" type="button" data-d="Play in a VR headset (Quest, Pico, Index and any WebXR browser): hold the guns in your hands, use both hands to aim, reload by hand, holsters on your body. Start a match from the menu inside VR."><span>ENTER VR</span></button>
     <button id="lRace" class="cn race" type="button" data-d="Guns down. Jump on a dirt bike and race five riders round a dirt track with four big jumps, nitro and a free-ride mode. Keyboard, controller or touch."><span>DIRT BIKE RACE</span><small>NEW</small></button>
     <button id="lMM" class="cn" type="button" data-d="Build your own 3D map: place shapes, import models, export it. Not playable in game unless the developer adds it."><span>MAP MAKER</span></button>
     <button id="lMD" class="cn" type="button" data-d="Build and export 3D models, including gun models. Not usable in game unless the developer adds them."><span>MODEL MAKER</span></button>
@@ -338,7 +339,7 @@
 </div>
 
 <div id="loaderr" class="hidden"></div>
-<script type="module" src="js/main.js?v=0.27.0"></script>
+<script type="module" src="js/main.js?v=0.28.0"></script>
 <div id="gfxVig"></div>
 <div id="sunRays"><i class="sr-glow"></i><i class="sr-rays"></i><i class="sr-rays r2"></i></div>
 <div id="fpsBox" class="hidden" style="position:fixed;top:6px;right:8px;z-index:60;font:12px monospace;color:#9f9;background:#0008;padding:2px 6px;pointer-events:none"></div>
