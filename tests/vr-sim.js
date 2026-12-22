@@ -1,5 +1,5 @@
 async () => {
-  const g = window.__game, vr = window.__vr, M = await import('/js/vrmath.js?v=0.28.1'), W = await import('/js/weapons.js');
+  const g = window.__game, vr = window.__vr, M = await import('/js/vrmath.js?v=0.28.2'), W = await import('/js/weapons.js');
   const checks = [], log = {}; const C = (n, c, i) => checks.push([n, [!!c, i === undefined ? '' : JSON.stringify(i)]]);
   g.start({ mode: 'ffa', map: 'warehouse', mapName: 'W', primary: 'm4a1', secondary: 'm1911', difficulty: 'easy' }); g.state = 'playing'; g.matchT = 1;
   const p = g.player; p.protT = 99; for (const x of g.actors) if (!x.isPlayer) { x.alive = false; x.respawnT = 9999; }
@@ -108,9 +108,22 @@ async () => {
   C('pointing + trigger on Resume resumes', g.state === 'playing', g.state);
   // --- death / respawn don't break things
   p.alive = false; p.deathT = 0.5; frame(5); p.alive = true; frame(5); C('survives death', true);
+  // --- arms: shoulder -> elbow -> wrist chain is connected and follows the hand
+  { const A = vr.D.arm, hp = vr.D.model.root.position; const sh = A.sh.position, el = A.el.position;
+    const l1 = sh.distanceTo(el), l2 = Math.hypot(el.x - hp.x, el.y - hp.y, el.z - hp.z);
+    C('arm is visible with elbow between shoulder and hand', A.root.visible && l1 > 0.2 && l1 < 0.5 && l2 > 0.2 && l2 < 0.5, [l1, l2]);
+    C('arm segments are stretched to the joints', Math.abs(A.up.scale.y - l1) < 1e-3, [A.up.scale.y, l1]);
+    C('shoulder hangs below the head', sh.y < vr.head[1] && sh.y > vr.head[1] - 0.4, [sh.y, vr.head[1]]); }
   // --- lobby (no match yet)
+  const cfgT = { mode: 'tdm', map: 'warehouse', primary: 'm4a1', secondary: 'm1911', difficulty: 'normal' }, picks = [];
+  vr.hooks.data = () => ({ cfg: cfgT, diffs: ['easy', 'normal', 'hard'], modes: [{ id: 'tdm', name: 'Team Deathmatch' }, { id: 'ffa', name: 'Free For All' }], maps: [{ id: 'warehouse', name: 'Warehouse' }, { id: 'x', name: 'X' }], zmMaps: [{ id: 'outpost', name: 'Outpost' }], primaries: [{ id: 'm4a1', name: 'M4A1' }, { id: 'ak47', name: 'AK47' }], secondaries: [{ id: 'm1911', name: 'M1911' }] });
+  vr.hooks.setCfg = (k, v) => { cfgT[k] = v; picks.push([k, v]); };
   g.state = 'menu'; let lobbyErr = null; try { for (let i = 0; i < 4; i++) vr.renderLobby(1 / 72); } catch (e) { lobbyErr = String(e.stack).slice(0, 300); }
   C('lobby renders', !lobbyErr, lobbyErr); C('lobby shows the menu with Quick match first', vr.menu.mesh.visible && vr._menuSpec().rows[0].id === 'deploy' && vr.menu.buttons.length >= 3, vr._menuSpec().title);
+  { const m0 = vr._menuSpec(); C('lobby lists mode / map / weapons / difficulty / zombies', ['deploy', 'go:mode', 'go:map', 'go:primary', 'go:secondary', 'diff', 'go:zm'].every((id) => m0.rows.some((r) => r.id === id)), m0.rows.map((r) => r.id));
+    vr._menuAct('go:primary'); const m1 = vr._menuSpec(); C('weapon list page', m1.title === 'PRIMARY WEAPON' && m1.rows.some((r) => r.id === 'pick:primary:ak47'), m1.rows.map((r) => r.id));
+    vr._menuAct('pick:primary:ak47'); C('picking a weapon sets the loadout and returns', picks.some((x) => x[0] === 'primary' && x[1] === 'ak47') && vr.page === null);
+    vr._menuAct('diff'); C('difficulty cycles', picks.some((x) => x[0] === 'difficulty' && x[1] === 'hard')); vr.render && 0; for (let i = 0; i < 3; i++) vr.renderLobby(1 / 72); }
   C('rig (camera + overlays) is in the rendered scene', vr.group.parent === vr.lobby.sc && vr.rig.parent === vr.group);
   g.state = 'playing'; vr.leaveLobby(); frame(3); C('back in the match scene', vr.group.parent === g.scene && vr.rig.parent === vr.group);
   // --- exit

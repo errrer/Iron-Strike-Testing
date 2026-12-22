@@ -8,8 +8,8 @@
 //  * Wrist panel (ammo, health, score) on the off hand, floating prompts, comfort vignette, snap / smooth turn, in-VR pause + lobby menu, hand tracking (pinch = trigger).
 // Everything is driven from game.js through a handful of hooks (preUpdate / render / vrAim); the desktop game is untouched when no headset is in use.
 import * as THREE from 'three';
-import * as M from './vrmath.js?v=0.28.1';
-import { buildGun } from './gunmodels.js?v=0.28.1';
+import * as M from './vrmath.js?v=0.28.2';
+import { buildGun } from './gunmodels.js?v=0.28.2';
 
 export const VR_DEFAULTS = { hand: 'right', turn: 'snap', moveRel: 'head', reload: 'physical', autoCharge: true, comfort: true, quality: 'perf', haptics: true };
 const MAG_CLASS_NONE = (w) => w.cls === 'shotgun' || w.cls === 'sniper' || w.id === 'magnum';        // loaded one round at a time
@@ -23,7 +23,6 @@ function makeHand(left) {
   box(0.03, 0.085, 0.095, gm, 0, 0, 0.004);                                                            // palm: normal points at -x (right hand) / +x (left hand), fingers along -z
   box(0.034, 0.05, 0.05, gm, mir * -0.002, 0.0, 0.06);                                                 // heel of the hand
   const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.04, 0.07, 10), gm); cuff.rotation.x = Math.PI / 2; cuff.position.set(0, 0, 0.1); root.add(cuff);
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.047, 0.24, 10), sm); arm.rotation.x = Math.PI / 2; arm.position.set(0, 0, 0.26); root.add(arm);
   const fingers = [], L = [[0.034, 0.024, 0.02], [0.037, 0.026, 0.021], [0.034, 0.024, 0.019], [0.028, 0.019, 0.016]];
   [0.032, 0.011, -0.01, -0.03].forEach((y, i) => {
     const base = new THREE.Group(); base.position.set(0, y, -0.047); root.add(base);
@@ -42,6 +41,18 @@ function makeHand(left) {
   };
   hand.setCurl([0.2, 0.2, 0.2, 0.2, 0.2]);
   return hand;
+}
+
+// A full arm: shoulder ball, upper arm, elbow joint, forearm. Solved with two-bone IK from the shoulder to the wrist each frame.
+function makeArm() {
+  const sm = new THREE.MeshStandardMaterial({ color: SLEEVE, roughness: 0.95 }), dk = new THREE.MeshStandardMaterial({ color: 0x2a3228, roughness: 0.9 });
+  const root = new THREE.Group(), cyl = (r1, r2, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, 1, 12), mat); root.add(m); return m; }, ball = (r, mat) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat); root.add(m); return m; };
+  return { root, up: cyl(0.05, 0.043, sm), fore: cyl(0.042, 0.034, sm), sh: ball(0.056, sm), el: ball(0.047, dk), cuff: cyl(0.038, 0.037, dk) };
+}
+const _Y = new THREE.Vector3(0, 1, 0), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion();
+function place(mesh, a, b) {                                                                          // stretch a unit-height cylinder between two points
+  _a.set(a[0], a[1], a[2]); _b.set(b[0], b[1], b[2]); const d = _b.clone().sub(_a), l = d.length() || 1e-4;
+  mesh.position.copy(_a).addScaledVector(d, 0.5); mesh.quaternion.copy(_q.setFromUnitVectors(_Y, d.multiplyScalar(1 / l))); mesh.scale.set(1, l, 1);
 }
 
 // ---------------------------------------------------------------------------------------------- floating canvas panels
@@ -123,7 +134,7 @@ export class VR {
     }
     this.laser = []; for (let i = 0; i < 2; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.004, 1), new THREE.MeshBasicMaterial({ color: 0x9fd4ff, transparent: true, opacity: 0.7, depthTest: false })); m.renderOrder = 30; m.visible = false; this.laser.push(m); }
     this.dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); this.dot.renderOrder = 31; this.dot.visible = false;
-    this.wrist = new Panel(0.17, 0.115, 512); this.msg = new Panel(0.7, 0.14, 768); this.menu = new Panel(1.5, 0.95, 1280);
+    this.wrist = new Panel(0.17, 0.115, 512); this.msg = new Panel(0.7, 0.14, 768); this.menu = new Panel(1.6, 1.2, 1280);
     this.vig = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.MeshBasicMaterial({ map: this._vigTex(), transparent: true, depthTest: false, depthWrite: false, opacity: 0 })); this.vig.position.set(0, 0, -0.35); this.vig.renderOrder = 100; g.camera.add(this.vig);
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, depthTest: false, depthWrite: false, opacity: 0 })); this.flash.position.set(0, 0, -0.3); this.flash.renderOrder = 101; g.camera.add(this.flash);
     this.needSnap = true; this._buildScene(g.scene);
@@ -139,6 +150,7 @@ export class VR {
     for (const H of this.H) { if (!H.model) H.model = makeHand(H.i === 0); grp.add(H.model.root); }
     for (const m of this.laser) grp.add(m); grp.add(this.dot); grp.add(this.wrist.mesh); grp.add(this.msg.mesh); grp.add(this.menu.mesh);
     this.slotInst = [null, null]; this.knifeInst = null; this.heldMag = null; this.pouch = null; this.drops = [];
+    for (const H of this.H) { H.arm = makeArm(); grp.add(H.arm.root); }
     if (scene) scene.add(grp);
   }
   onStart() { this.needSnap = true; this.hand0 = 'gun'; this.sup = { mode: 'free' }; this.nade = null; this.menuMode = null; if (this.group.parent !== this.g.scene) this._buildScene(this.g.scene); const p = this.g.player; if (p) p.vrNeedCharge = false; }
@@ -521,9 +533,27 @@ export class VR {
         const hp = this._holdPos(S, this.sup.mode); this.heldMag.position.set(hp[0], hp[1], hp[2]); this.heldMag.quaternion.set(S.q[0], S.q[1], S.q[2], S.q[3]); this.heldMag.visible = true;
       }
     } else if (this.heldMag) this.heldMag.visible = false;
+    this._arms(alive, this.bodyYaw);
     // visible mag pouch + grenade on the rig so you can find them
     this._pouchVis(p, body);
     if (this.nade && this.nade.mesh) this.nade.mesh.visible = alive;
+  }
+  _arms(alive, yaw) {                                                                                 // shoulders hang off the head; elbows are solved so the whole arm follows the hands
+    const s = Math.max(0.85, this.stand / 1.7), L1 = 0.31 * s, L2 = 0.29 * s, head = this.head, by = yaw, rt = [Math.cos(by), 0, -Math.sin(by)], bk = [Math.sin(by), 0, Math.cos(by)];
+    for (const H of this.H) {
+      const a = H.arm; if (!a) continue; const on = alive && H.on && H.model.root.visible; a.root.visible = on; if (!on) continue;
+      const sd = H.hand === 'left' ? -1 : 1, neck = [head[0] + bk[0] * 0.05, head[1] - 0.2 * s, head[2] + bk[2] * 0.05];
+      const sh = [neck[0] + rt[0] * 0.2 * s * sd, neck[1] - 0.02, neck[2] + rt[2] * 0.2 * s * sd];
+      const hq = [H.model.root.quaternion.x, H.model.root.quaternion.y, H.model.root.quaternion.z, H.model.root.quaternion.w], hp = [H.model.root.position.x, H.model.root.position.y, H.model.root.position.z];
+      const wr = M.add(hp, M.qRot(hq, [0, 0, 0.075]));
+      let d = M.sub(wr, sh), dist = M.len(d); const dir = M.norm(d), reach = L1 + L2;
+      let l1 = L1, l2 = L2; if (dist > reach * 0.995) { const k = dist / (reach * 0.995); l1 *= k; l2 *= k; dist = reach * 0.995 * k; }
+      const aa = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist), hh = Math.sqrt(Math.max(0, l1 * l1 - aa * aa));
+      let pole = [rt[0] * sd * 0.55 + bk[0] * 0.45, -1, rt[2] * sd * 0.55 + bk[2] * 0.45]; const pd = M.dot(pole, dir); pole = M.norm([pole[0] - dir[0] * pd, pole[1] - dir[1] * pd, pole[2] - dir[2] * pd]);
+      const el = M.add(M.add(sh, M.mul(dir, aa)), M.mul(pole, hh));
+      place(a.up, sh, el); place(a.fore, el, wr); a.sh.position.set(sh[0], sh[1], sh[2]); a.el.position.set(el[0], el[1], el[2]);
+      const w2 = M.add(wr, M.mul(M.norm(M.sub(el, wr)), -0.0)); place(a.cuff, M.add(wr, M.mul(M.norm(M.sub(wr, el)), -0.05)), M.add(wr, M.mul(M.norm(M.sub(wr, el)), 0.03)));
+    }
   }
   _pouchVis(p, body) {
     if (!this.pouch) {
@@ -582,8 +612,8 @@ export class VR {
 
   // ------------------------------------------------------------------ menus (lobby / pause / results) drawn on a panel; pointed at with the controllers
   _menuSpec() {
-    const g = this.g, h = this.hooks, st = g.state;
-    if (this.page === 'settings') return { title: 'VR SETTINGS', rows: [
+    const g = this.g, h = this.hooks, d = h.data ? h.data() : null, st = g.state, pg = this.page, nm = (list, id) => { const f = (list || []).find((x) => x.id === id); return f ? f.name : id; };
+    if (pg === 'settings') return { title: 'VR SETTINGS', rows: [
       { id: 'turn', label: 'Turning', val: { snap: 'Snap 45\u00b0', smooth: 'Smooth', off: 'Off' }[this.opt.turn] },
       { id: 'moveRel', label: 'Move direction', val: this.opt.moveRel === 'head' ? 'Head' : 'Controller' },
       { id: 'reload', label: 'Reloading', val: this.opt.reload === 'physical' ? 'Physical' : 'Assisted (A)' },
@@ -593,13 +623,30 @@ export class VR {
       { id: 'quality', label: 'Quality', val: this.opt.quality === 'high' ? 'High (shadows)' : 'Performance' },
       { id: 'haptics', label: 'Vibration', val: this.opt.haptics ? 'On' : 'Off' },
       { id: 'back', label: 'Back', cta: true }] };
+    if (pg && pg.startsWith('pick:') && d) {                                                            // a paged list of choices
+      const key = pg.slice(5), lists = { mode: d.modes, map: d.maps, primary: d.primaries, secondary: d.secondaries, zm: d.zmMaps }, titles = { mode: 'GAME MODE', map: 'MAP', primary: 'PRIMARY WEAPON', secondary: 'SECONDARY WEAPON', zm: 'ZOMBIES MAP' };
+      const list = lists[key] || [], per = 6, pages = Math.max(1, Math.ceil(list.length / per)); this.pg = Math.max(0, Math.min(pages - 1, this.pg || 0));
+      const rows = list.slice(this.pg * per, this.pg * per + per).map((it) => ({ id: 'pick:' + key + ':' + it.id, label: it.name, val: d.cfg[key] === it.id ? 'selected' : '', cta: d.cfg[key] === it.id }));
+      if (pages > 1) { if (this.pg < pages - 1) rows.push({ id: 'next', label: `Next page (${this.pg + 2}/${pages})` }); if (this.pg > 0) rows.push({ id: 'prev', label: `Previous page (${this.pg}/${pages})` }); }
+      rows.push({ id: 'back', label: 'Back' }); return { title: titles[key] || 'CHOOSE', rows };
+    }
     if (st === 'paused') return { title: 'PAUSED', rows: [{ id: 'resume', label: 'Resume', cta: true }, { id: 'settings', label: 'VR settings' }, { id: 'quit', label: 'Quit to lobby' }, { id: 'exit', label: 'Exit VR' }] };
     if (st === 'ended' || g.ended) return { title: 'MATCH OVER', sub: document.getElementById('endTitle') ? document.getElementById('endTitle').textContent : '', rows: [{ id: 'again', label: 'Play again', cta: true }, { id: 'quit', label: 'Back to lobby' }, { id: 'exit', label: 'Exit VR' }] };
-    return { title: 'IRON STRIKE', sub: 'VR', rows: [{ id: 'deploy', label: 'Quick match: bots (current loadout)', cta: true }, { id: 'zombies', label: 'Zombies' }, { id: 'settings', label: 'VR settings' }, { id: 'exit', label: 'Exit VR' }] };
+    const c = d ? d.cfg : {};
+    return { title: 'IRON STRIKE', sub: d ? `${nm(d.modes, c.mode)}  \u00b7  ${nm(d.maps, c.map)}  \u00b7  ${nm(d.primaries, c.primary)} + ${nm(d.secondaries, c.secondary)}` : 'VR', rows: [
+      { id: 'deploy', label: 'Play', cta: true },
+      { id: 'go:mode', label: 'Game mode', val: d ? nm(d.modes, c.mode) : '' }, { id: 'go:map', label: 'Map', val: d ? nm(d.maps, c.map) : '' },
+      { id: 'go:primary', label: 'Primary weapon', val: d ? nm(d.primaries, c.primary) : '' }, { id: 'go:secondary', label: 'Secondary weapon', val: d ? nm(d.secondaries, c.secondary) : '' },
+      { id: 'diff', label: 'Difficulty', val: c.difficulty || '' }, { id: 'go:zm', label: 'Play zombies' },
+      { id: 'settings', label: 'VR settings' }, { id: 'exit', label: 'Exit VR' }] };
   }
   _menuAct(id) {
     const g = this.g, h = this.hooks, o = this.opt, cyc = (k, list) => { o[k] = list[(list.indexOf(o[k]) + 1) % list.length]; h.save && h.save(o); };
+    if (id.startsWith('go:')) { this.page = 'pick:' + id.slice(3); this.pg = 0; this.menuKey = null; return; }
+    if (id.startsWith('pick:')) { const [, key, val] = id.split(':'); this.page = null; if (key === 'zm') h.zombies && h.zombies(val); else h.setCfg && h.setCfg(key, val); this.menuKey = null; return; }
     switch (id) {
+      case 'next': this.pg++; break; case 'prev': this.pg--; break;
+      case 'diff': { const d = h.data && h.data(); if (d) { const i = d.diffs.indexOf(d.cfg.difficulty); h.setCfg('difficulty', d.diffs[(i + 1) % d.diffs.length]); } break; }
       case 'resume': g.resume(); break; case 'settings': this.page = 'settings'; break; case 'back': this.page = null; break;
       case 'exit': this.exit(); break; case 'quit': this.page = null; h.menu && h.menu(); break;
       case 'deploy': case 'again': this.page = null; h.deploy && h.deploy(); break; case 'zombies': this.page = null; h.zombies && h.zombies(); break;
@@ -613,9 +660,9 @@ export class VR {
     const g = this.g, m = this.menu; m.mesh.visible = show;
     for (const l of this.laser) l.visible = false; this.dot.visible = false;
     if (!show) { this.menuMode = null; this.page = null; return; }
-    const spec = this._menuSpec(), key = spec.title + (this.page || '') + spec.rows.map((r) => r.label + (r.val || '')).join('|') + (this.hover || '');
-    if (this.menuMode !== (this.page || g.state)) {                                                      // (re)place the panel in front of the head
-      this.menuMode = this.page || g.state; const fq = M.qYaw(this.headYaw); this.menuQ = fq; this.menuP = M.add(this.head, M.qRot(fq, [0, -0.1, -1.7])); this.menuKey = null; m.place(this.menuP, fq);
+    const spec = this._menuSpec(), key = spec.title + (this.page || '') + (spec.sub || '') + spec.rows.map((r) => r.id + r.label + (r.val || '')).join('|') + (this.hover || '');
+    if (this.menuMode !== g.state) {                                                                     // (re)place the panel in front of the head
+      this.menuMode = g.state; const fq = M.qYaw(this.headYaw); this.menuQ = fq; this.menuP = M.add(this.head, M.qRot(fq, [0, -0.05, -1.5])); this.menuKey = null; m.place(this.menuP, fq);
     }
     // pointer rays
     let hov = null;
@@ -635,12 +682,12 @@ export class VR {
         c.fillStyle = 'rgba(10,11,9,0.92)'; rrect(c, 6, 6, W - 12, H - 12, 24); c.fill(); c.fillStyle = '#f2a93b'; c.fillRect(6, 6, W - 12, 8);
         c.fillStyle = '#ece9df'; c.textAlign = 'left'; c.font = `700 84px ${FONT}`; c.fillText(spec.title, 60, 120);
         if (spec.sub) { c.fillStyle = '#a29f92'; c.font = `600 38px ${FONT}`; c.fillText(spec.sub, 62, 168); }
-        const top = 200, bh = Math.min(96, (H - top - 50) / n - 12);
+        const top = spec.sub ? 215 : 170, bh = Math.min(92, (H - top - 40) / n - 10);
         rows.forEach((r, i) => {
-          const y = top + i * (bh + 12), x = 60, w = W - 120, hv = this.hover === r.id;
-          c.fillStyle = hv ? 'rgba(242,169,59,0.35)' : r.cta ? 'rgba(242,169,59,0.9)' : 'rgba(255,255,255,0.07)'; c.fillRect(x, y, w, bh); c.fillStyle = r.cta && !hv ? '#17110a' : '#ece9df'; c.fillRect(x, y, 6, bh);
-          c.font = `700 ${Math.round(bh * 0.5)}px ${FONT}`; c.fillStyle = r.cta && !hv ? '#17110a' : '#ece9df'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(r.label.toUpperCase(), x + 28, y + bh / 2 + 2);
-          if (r.val) { c.textAlign = 'right'; c.fillStyle = '#ffc462'; c.fillText(r.val.toUpperCase(), x + w - 28, y + bh / 2 + 2); }
+          const y = top + i * (bh + 10), x = 60, w = W - 120, hv = this.hover === r.id;
+          c.fillStyle = hv ? 'rgba(242,169,59,0.55)' : r.cta ? 'rgba(242,169,59,0.92)' : 'rgba(255,255,255,0.17)'; c.fillRect(x, y, w, bh); c.fillStyle = r.cta && !hv ? '#17110a' : '#ece9df'; c.fillRect(x, y, 6, bh);
+          c.font = `700 ${Math.round(bh * 0.56)}px ${FONT}`; c.fillStyle = r.cta && !hv ? '#17110a' : '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(r.label.toUpperCase(), x + 28, y + bh / 2 + 2);
+          if (r.val) { c.textAlign = 'right'; c.fillStyle = r.cta && !hv ? '#17110a' : '#ffc462'; c.fillText(r.val.toUpperCase(), x + w - 28, y + bh / 2 + 2); }
           m.buttons.push({ id: r.id, x0: x / W, x1: (x + w) / W, y0: y / H, y1: (y + bh) / H });
         });
         c.textBaseline = 'alphabetic';
@@ -697,6 +744,7 @@ export class VR {
     this.rig.position.set(this.rigPos[0], 0, this.rigPos[2]); this.rig.rotation.set(0, this.rigYaw, 0); this.rig.updateMatrixWorld(true);
     this.head = M.add(this.rigPos, M.qRot(M.qYaw(this.rigYaw), this.headL)); this.headYaw = M.yawOfQuat(M.qMul(M.qYaw(this.rigYaw), this.headQ));
     for (const H of this.H) { const m = H.model; m.root.visible = H.on; if (H.on) { m.root.position.set(H.p[0], H.p[1], H.p[2]); m.root.quaternion.set(H.q[0], H.q[1], H.q[2], H.q[3]); m.setCurl([H.gripV * 0.7, H.trig, H.gripV, H.gripV, H.gripV]); } }
+    this.bodyYaw = this.headYaw; this._arms(true, this.bodyYaw);
     this.wrist.mesh.visible = false; this.msg.mesh.visible = false; if (this.pouch) { this.pouch.visible = false; this.nadeVis.visible = false; this.knifeVis.visible = false; }
     for (const i of this.slotInst) if (i) i.root.visible = false;
     this._menu(dt, true);

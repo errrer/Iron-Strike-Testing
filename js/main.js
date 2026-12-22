@@ -1,26 +1,26 @@
-import { Game, MODES, mpMode } from './game.js?v=0.28.1';
-import { Net, cleanCode, cleanName } from './net.js?v=0.28.1';
-import { UTILS, UTIL_IDS } from './utils.js?v=0.28.1';
-import { watchForEgg, watchWord } from './easter.js?v=0.28.1';
-import { Azam } from './azam.js?v=0.28.1';
-import { HUD, XH_STYLES, cleanXh, styleCrosshair } from './hud.js?v=0.28.1';
-import { Sound } from './audio.js?v=0.28.1';
-import { WEAPONS, PRIMARIES, SECONDARIES, weaponStats, withAtt, KNIVES, CAMOS, cleanMask, migrateOldMask, camoOf, attList, skinOf, SKINS, RARITY } from './weapons.js?v=0.28.1';
-import { loadArms } from './arms.js?v=0.28.1';
-import { loadModels, tickCamos } from './gunmodels.js?v=0.28.1';
-import { loadProps } from './props.js?v=0.28.1';
-import { MAP_IDS, MAP_INFO, ZM_MAPS } from './maps.js?v=0.28.1';
-import { rankName, UNLOCK, gunPrice } from './progress.js?v=0.28.1';
-import { initMapMaker } from './mapmaker.js?v=0.28.1';
-import { RaceMode } from './race.js?v=0.28.1';
-import { initSupermod, MOD } from './supermod.js?v=0.28.1';
-import { initKeybinds } from './keybinds.js?v=0.28.1';
-import { Gunsmith } from './gunsmith.js?v=0.28.1';
-import { SkinsUI } from './skinsui.js?v=0.28.1';
-import { WeaponPreview } from './wpreview.js?v=0.28.1';
-import { initTouch, blockZoom } from './touch.js?v=0.28.1';
-import { initGamepad } from './gamepad.js?v=0.28.1';
-import { VR } from './vr.js?v=0.28.1';
+import { Game, MODES, mpMode } from './game.js?v=0.28.2';
+import { Net, cleanCode, cleanName } from './net.js?v=0.28.2';
+import { UTILS, UTIL_IDS } from './utils.js?v=0.28.2';
+import { watchForEgg, watchWord } from './easter.js?v=0.28.2';
+import { Azam } from './azam.js?v=0.28.2';
+import { HUD, XH_STYLES, cleanXh, styleCrosshair } from './hud.js?v=0.28.2';
+import { Sound } from './audio.js?v=0.28.2';
+import { WEAPONS, PRIMARIES, SECONDARIES, weaponStats, withAtt, KNIVES, CAMOS, cleanMask, migrateOldMask, camoOf, attList, skinOf, SKINS, RARITY } from './weapons.js?v=0.28.2';
+import { loadArms } from './arms.js?v=0.28.2';
+import { loadModels, tickCamos } from './gunmodels.js?v=0.28.2';
+import { loadProps } from './props.js?v=0.28.2';
+import { MAP_IDS, MAP_INFO, ZM_MAPS } from './maps.js?v=0.28.2';
+import { rankName, UNLOCK, gunPrice } from './progress.js?v=0.28.2';
+import { initMapMaker } from './mapmaker.js?v=0.28.2';
+import { RaceMode } from './race.js?v=0.28.2';
+import { initSupermod, MOD } from './supermod.js?v=0.28.2';
+import { initKeybinds } from './keybinds.js?v=0.28.2';
+import { Gunsmith } from './gunsmith.js?v=0.28.2';
+import { SkinsUI } from './skinsui.js?v=0.28.2';
+import { WeaponPreview } from './wpreview.js?v=0.28.2';
+import { initTouch, blockZoom } from './touch.js?v=0.28.2';
+import { initGamepad } from './gamepad.js?v=0.28.2';
+import { VR } from './vr.js?v=0.28.2';
 
 const $ = (id) => document.getElementById(id);
 
@@ -350,11 +350,11 @@ $('zmSolo').addEventListener('click', () => {
   zmDeploy();
 });
 let lastZm = false;
-function zmDeploy() {
+function zmDeploy(mapId) {
   resetMpUi(); sound.init();
   if (sound.master) sound.master.gain.value = cfg.vol;
   for (const id of ['landing', 'menu', 'zmenu', 'endscreen', 'pause']) $(id).classList.add('hidden');
-  const zmap = $('zmMap').value || 'outpost';
+  const zmap = mapId || $('zmMap').value || 'outpost';
   game.start({ mode: 'zm', map: zmap, mapName: MAP_INFO[zmap].name, primary: 'm1911', secondary: 'm1911', attP: 0, attS: 0, difficulty: cfg.difficulty, name: cfg.name });
 }
 
@@ -541,7 +541,15 @@ kick();
     step: (t) => { if (last > t) last = t; step(t); },                                        // the headset drives the frame loop while a session is running
     raf: () => { last = performance.now(); kick(); },
     save: (o) => { cfg.vr = { ...o }; save(); },
-    deploy: () => deploy(), zombies: () => zmDeploy(), menu: () => toMenu(),
+    deploy: () => deploy(), zombies: (m) => zmDeploy(m), menu: () => toMenu(),
+    data: () => ({                                                                            // what the VR menu can pick from
+      cfg, diffs: ['easy', 'normal', 'hard'],
+      modes: Object.values(MODES).filter((m) => !m.zm).map((m) => ({ id: m.id, name: m.name })),
+      maps: MAP_IDS.map((id) => ({ id, name: MAP_INFO[id].name })), zmMaps: ZM_MAPS.map((id) => ({ id, name: MAP_INFO[id].name })),
+      primaries: Object.values(WEAPONS).filter((w) => w.slot === 'primary' && game.prog.unlocked(w.id, cfg.unlockAll === true)).map((w) => ({ id: w.id, name: w.name })),
+      secondaries: Object.values(WEAPONS).filter((w) => w.slot === 'secondary' && game.prog.unlocked(w.id, cfg.unlockAll === true)).map((w) => ({ id: w.id, name: w.name })),
+    }),
+    setCfg: (k, v) => { cfg[k] = v; save(); },
   };
   // One ENTER VR button, always on screen outside a match (landing button + a floating one like the standard WebXR button), with a clear reason if it can't start.
   let why = '';
