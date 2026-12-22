@@ -1,26 +1,26 @@
-import { Game, MODES, mpMode } from './game.js?v=0.28.0';
-import { Net, cleanCode, cleanName } from './net.js?v=0.28.0';
-import { UTILS, UTIL_IDS } from './utils.js?v=0.28.0';
-import { watchForEgg, watchWord } from './easter.js?v=0.28.0';
-import { Azam } from './azam.js?v=0.28.0';
-import { HUD, XH_STYLES, cleanXh, styleCrosshair } from './hud.js?v=0.28.0';
-import { Sound } from './audio.js?v=0.28.0';
-import { WEAPONS, PRIMARIES, SECONDARIES, weaponStats, withAtt, KNIVES, CAMOS, cleanMask, migrateOldMask, camoOf, attList, skinOf, SKINS, RARITY } from './weapons.js?v=0.28.0';
-import { loadArms } from './arms.js?v=0.28.0';
-import { loadModels, tickCamos } from './gunmodels.js?v=0.28.0';
-import { loadProps } from './props.js?v=0.28.0';
-import { MAP_IDS, MAP_INFO, ZM_MAPS } from './maps.js?v=0.28.0';
-import { rankName, UNLOCK, gunPrice } from './progress.js?v=0.28.0';
-import { initMapMaker } from './mapmaker.js?v=0.28.0';
-import { RaceMode } from './race.js?v=0.28.0';
-import { initSupermod, MOD } from './supermod.js?v=0.28.0';
-import { initKeybinds } from './keybinds.js?v=0.28.0';
-import { Gunsmith } from './gunsmith.js?v=0.28.0';
-import { SkinsUI } from './skinsui.js?v=0.28.0';
-import { WeaponPreview } from './wpreview.js?v=0.28.0';
-import { initTouch, blockZoom } from './touch.js?v=0.28.0';
-import { initGamepad } from './gamepad.js?v=0.28.0';
-import { VR } from './vr.js?v=0.28.0';
+import { Game, MODES, mpMode } from './game.js?v=0.28.1';
+import { Net, cleanCode, cleanName } from './net.js?v=0.28.1';
+import { UTILS, UTIL_IDS } from './utils.js?v=0.28.1';
+import { watchForEgg, watchWord } from './easter.js?v=0.28.1';
+import { Azam } from './azam.js?v=0.28.1';
+import { HUD, XH_STYLES, cleanXh, styleCrosshair } from './hud.js?v=0.28.1';
+import { Sound } from './audio.js?v=0.28.1';
+import { WEAPONS, PRIMARIES, SECONDARIES, weaponStats, withAtt, KNIVES, CAMOS, cleanMask, migrateOldMask, camoOf, attList, skinOf, SKINS, RARITY } from './weapons.js?v=0.28.1';
+import { loadArms } from './arms.js?v=0.28.1';
+import { loadModels, tickCamos } from './gunmodels.js?v=0.28.1';
+import { loadProps } from './props.js?v=0.28.1';
+import { MAP_IDS, MAP_INFO, ZM_MAPS } from './maps.js?v=0.28.1';
+import { rankName, UNLOCK, gunPrice } from './progress.js?v=0.28.1';
+import { initMapMaker } from './mapmaker.js?v=0.28.1';
+import { RaceMode } from './race.js?v=0.28.1';
+import { initSupermod, MOD } from './supermod.js?v=0.28.1';
+import { initKeybinds } from './keybinds.js?v=0.28.1';
+import { Gunsmith } from './gunsmith.js?v=0.28.1';
+import { SkinsUI } from './skinsui.js?v=0.28.1';
+import { WeaponPreview } from './wpreview.js?v=0.28.1';
+import { initTouch, blockZoom } from './touch.js?v=0.28.1';
+import { initGamepad } from './gamepad.js?v=0.28.1';
+import { VR } from './vr.js?v=0.28.1';
 
 const $ = (id) => document.getElementById(id);
 
@@ -543,14 +543,21 @@ kick();
     save: (o) => { cfg.vr = { ...o }; save(); },
     deploy: () => deploy(), zombies: () => zmDeploy(), menu: () => toMenu(),
   };
-  const btn = $('lVR');
-  VR.supported().then((ok) => {
-    if (!btn || !ok) return;
-    btn.classList.remove('hidden');
-    btn.addEventListener('click', async () => {
-      try { sound.init(); sound.resume(); await vr.enter(); } catch (e) { toast('Could not start VR: ' + ((e && e.message) || e)); }
-    });
-  });
+  // One ENTER VR button, always on screen outside a match (landing button + a floating one like the standard WebXR button), with a clear reason if it can't start.
+  let why = '';
+  const startVR = async () => {
+    try {
+      if (!window.isSecureContext) throw new Error('VR needs https (open the GitHub Pages link, not a file or http address)');
+      if (!navigator.xr) throw new Error('this browser has no WebXR. On Quest use the Meta Quest Browser');
+      sound.init(); sound.resume();
+      await vr.enter();
+    } catch (e) { why = (e && e.message) || String(e); toast('Could not start VR: ' + why); console.error('VR', e); }
+  };
+  const fb = document.createElement('button'); fb.id = 'vrFloat'; fb.type = 'button'; fb.textContent = 'ENTER VR'; fb.className = 'hidden'; document.body.appendChild(fb);
+  const lb = $('lVR'); if (lb) { lb.classList.remove('hidden'); lb.addEventListener('click', startVR); }
+  fb.addEventListener('click', startVR);
+  let sup = null; VR.supported().then((ok) => { sup = ok; if (lb) lb.dataset.d = ok ? lb.dataset.d : lb.dataset.d + (navigator.xr ? ' (this browser says VR is not available right now)' : ' (needs a WebXR browser such as the Meta Quest Browser, over https)'); });
+  setInterval(() => { const show = !vr.active && game && game.state !== 'playing' && (navigator.xr || sup !== null); fb.classList.toggle('hidden', !show); fb.classList.toggle('dim', sup === false); }, 400);
   window.__vr = vr;
 }
 

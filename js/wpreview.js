@@ -1,6 +1,6 @@
 // Menu weapon preview: a slowly swaying 3D render of the selected gun, plus white icon thumbnails for the weapon tiles (COD-style loadout screen).
 import * as THREE from 'three';
-import { buildGun, makeEnv } from './gunmodels.js?v=0.28.0';
+import { buildGun, makeEnv } from './gunmodels.js?v=0.28.1';
 
 export class WeaponPreview {
   constructor(canvas) {

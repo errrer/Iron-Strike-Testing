@@ -8,8 +8,8 @@
 //  * Wrist panel (ammo, health, score) on the off hand, floating prompts, comfort vignette, snap / smooth turn, in-VR pause + lobby menu, hand tracking (pinch = trigger).
 // Everything is driven from game.js through a handful of hooks (preUpdate / render / vrAim); the desktop game is untouched when no headset is in use.
 import * as THREE from 'three';
-import * as M from './vrmath.js?v=0.28.0';
-import { buildGun } from './gunmodels.js?v=0.28.0';
+import * as M from './vrmath.js?v=0.28.1';
+import { buildGun } from './gunmodels.js?v=0.28.1';
 
 export const VR_DEFAULTS = { hand: 'right', turn: 'snap', moveRel: 'head', reload: 'physical', autoCharge: true, comfort: true, quality: 'perf', haptics: true };
 const MAG_CLASS_NONE = (w) => w.cls === 'shotgun' || w.cls === 'sniper' || w.id === 'magnum';        // loaded one round at a time
@@ -79,13 +79,16 @@ export class VR {
   async enter() {
     const g = this.g, r = g.renderer;
     if (this.active) return true;
-    const session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'bounded-floor'] });
+    let session;
+    try { session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'bounded-floor'] }); }
+    catch (e) { session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'local', 'hand-tracking'] }); }   // headsets that refuse a required local-floor
     r.xr.enabled = true; r.xr.setReferenceSpaceType('local-floor');
     r.xr.setFramebufferScaleFactor(this.opt.quality === 'high' ? 1.0 : 0.85);
     this.saved = { shadows: r.shadowMap.enabled, bloom: g.gfxQ && g.gfxQ.bloom, autoClear: r.autoClear, fov: g.camera.fov };
     if (this.opt.quality !== 'high') { r.shadowMap.enabled = false; if (g.gfxQ) g.gfxQ.bloom = false; } else if (g.gfxQ) g.gfxQ.bloom = false;
     r.autoClear = true;
-    await r.xr.setSession(session); this.session = session; this.active = true;
+    try { await r.xr.setSession(session); } catch (e) { try { session.end(); } catch (e2) { /* ignore */ } r.xr.enabled = false; r.autoClear = false; throw e; }
+    this.session = session; this.active = true;
     this._setup();
     session.addEventListener('end', () => this._ended());
     r.setAnimationLoop((t) => { try { this.hooks.step && this.hooks.step(t); } catch (e) { console.error(e); } });
@@ -131,6 +134,7 @@ export class VR {
   }
   _buildScene(scene) {                                                                                // (re)attach every VR object to the current match scene
     const grp = this.group; while (grp.children.length) grp.remove(grp.children[0]);
+    grp.add(this.rig);                                                                                  // camera, controllers and the comfort overlays live under the rig, which must be in the rendered scene
     if (this.H[0].model) { /* hands persist */ }
     for (const H of this.H) { if (!H.model) H.model = makeHand(H.i === 0); grp.add(H.model.root); }
     for (const m of this.laser) grp.add(m); grp.add(this.dot); grp.add(this.wrist.mesh); grp.add(this.msg.mesh); grp.add(this.menu.mesh);

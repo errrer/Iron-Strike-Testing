@@ -1,5 +1,5 @@
 async () => {
-  const g = window.__game, vr = window.__vr, M = await import('/js/vrmath.js?v=0.28.0'), W = await import('/js/weapons.js');
+  const g = window.__game, vr = window.__vr, M = await import('/js/vrmath.js?v=0.28.1'), W = await import('/js/weapons.js');
   const checks = [], log = {}; const C = (n, c, i) => checks.push([n, [!!c, i === undefined ? '' : JSON.stringify(i)]]);
   g.start({ mode: 'ffa', map: 'warehouse', mapName: 'W', primary: 'm4a1', secondary: 'm1911', difficulty: 'easy' }); g.state = 'playing'; g.matchT = 1;
   const p = g.player; p.protT = 99; for (const x of g.actors) if (!x.isPlayer) { x.alive = false; x.respawnT = 9999; }
@@ -108,6 +108,11 @@ async () => {
   C('pointing + trigger on Resume resumes', g.state === 'playing', g.state);
   // --- death / respawn don't break things
   p.alive = false; p.deathT = 0.5; frame(5); p.alive = true; frame(5); C('survives death', true);
+  // --- lobby (no match yet)
+  g.state = 'menu'; let lobbyErr = null; try { for (let i = 0; i < 4; i++) vr.renderLobby(1 / 72); } catch (e) { lobbyErr = String(e.stack).slice(0, 300); }
+  C('lobby renders', !lobbyErr, lobbyErr); C('lobby shows the menu with Quick match first', vr.menu.mesh.visible && vr._menuSpec().rows[0].id === 'deploy' && vr.menu.buttons.length >= 3, vr._menuSpec().title);
+  C('rig (camera + overlays) is in the rendered scene', vr.group.parent === vr.lobby.sc && vr.rig.parent === vr.group);
+  g.state = 'playing'; vr.leaveLobby(); frame(3); C('back in the match scene', vr.group.parent === g.scene && vr.rig.parent === vr.group);
   // --- exit
   vr.sim = null; vr._ended();
   C('exit restores desktop mode', !g.vrAim && g.camera.parent !== vr.rig);

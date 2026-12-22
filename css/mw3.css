@@ -59,3 +59,7 @@ html, body { font-family: var(--mwfont); }
 #xppop div.lvl { color: #ffd45e; font-size: 26px; }
 #msg { font-size: 34px; letter-spacing: 6px; top: 62%; font-weight: 600; }
 #modeTag { font-size: 12px; letter-spacing: 4px; }
+
+/* floating ENTER VR button (shown on the menus, hidden during a match) */
+#vrFloat { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 9999; padding: 12px 30px; font: 700 16px var(--mwfont); letter-spacing: 4px; color: #17110a; background: var(--accent); border: 0; border-left: 4px solid #fff; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6); }
+#vrFloat:hover { background: var(--accent2); } #vrFloat.dim { opacity: 0.6; }
