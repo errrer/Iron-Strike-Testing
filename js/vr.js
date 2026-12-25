@@ -8,10 +8,10 @@
 //  * Wrist panel (ammo, health, score) on the off hand, floating prompts, comfort vignette, snap / smooth turn, in-VR pause + lobby menu, hand tracking (pinch = trigger).
 // Everything is driven from game.js through a handful of hooks (preUpdate / render / vrAim); the desktop game is untouched when no headset is in use.
 import * as THREE from 'three';
-import * as M from './vrmath.js?v=0.28.2';
-import { buildGun } from './gunmodels.js?v=0.28.2';
+import * as M from './vrmath.js?v=0.28.3';
+import { buildGun } from './gunmodels.js?v=0.28.3';
 
-export const VR_DEFAULTS = { hand: 'right', turn: 'snap', moveRel: 'head', reload: 'physical', autoCharge: true, comfort: true, quality: 'perf', haptics: true };
+export const VR_DEFAULTS = { hand: 'right', turn: 'snap', moveRel: 'head', reload: 'physical', autoCharge: true, grab: 'hold', manualCycle: true, comfort: true, quality: 'perf', haptics: true };
 const MAG_CLASS_NONE = (w) => w.cls === 'shotgun' || w.cls === 'sniper' || w.id === 'magnum';        // loaded one round at a time
 const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const GLOVE = 0x23271f, SLEEVE = 0x3b4a3a;
@@ -117,7 +117,7 @@ export class VR {
     g.camera.position.set(0, 0, 0); g.camera.rotation.set(0, 0, 0); g.camera.updateProjectionMatrix();
     if (this.group.parent) this.group.parent.remove(this.group);
     g.vrAim = null; g.joy.x = g.joy.y = 0; g.fireHeld = false; g.adsHeld = false; g.keys = {};
-    const p = g.player; if (p) { p.vrNeedCharge = false; p.pitch = 0; }
+    const p = g.player; if (p) { p.vrNeedCharge = false; p.vrSafe = false; p.vrSemi = false; p.pitch = 0; }
     g.resize(); if (g.scene && g.player) g.setPlayerVm();
     if (this.hooks.raf) this.hooks.raf();
   }
@@ -153,7 +153,7 @@ export class VR {
     for (const H of this.H) { H.arm = makeArm(); grp.add(H.arm.root); }
     if (scene) scene.add(grp);
   }
-  onStart() { this.needSnap = true; this.hand0 = 'gun'; this.sup = { mode: 'free' }; this.nade = null; this.menuMode = null; if (this.group.parent !== this.g.scene) this._buildScene(this.g.scene); const p = this.g.player; if (p) p.vrNeedCharge = false; }
+  onStart() { this.needSnap = true; this.hand0 = this.opt.grab === 'hold' ? 'none' : 'gun'; if (this.opt.grab === 'hold') this.toast('GRIP ON YOUR HIP OR SHOULDER TO DRAW', 4); this.sup = { mode: 'free' }; this.nade = null; this.menuMode = null; if (this.group.parent !== this.g.scene) this._buildScene(this.g.scene); const p = this.g.player; if (p) p.vrNeedCharge = false; }
   toast(text, secs = 1.6) { this.toasts.push({ text, t: secs }); if (this.toasts.length > 3) this.toasts.shift(); this.msgDirty = true; }
   buzz(H, amp = 0.5, ms = 40) {
     if (!this.opt.haptics || !H || !H.src || !H.src.gamepad) return;
@@ -242,16 +242,16 @@ export class VR {
       const yawSrc = this.opt.moveRel === 'hand' && L.on ? M.yawOfQuat(L.rq) : this.headYaw;
       p.yaw = yawSrc; p.pitch = 0;
       g.joy.x = mv[0]; g.joy.y = mv[1];
-      if (L.edge.stickBtn === 1) this.sprintLatch = !this.sprintLatch;
+      if (L.edge.stickBtn === 1 && !(T.on && T.down && T.down.stickBtn)) this.sprintLatch = !this.sprintLatch;
       if (Math.hypot(mv[0], mv[1]) < 0.2 || mv[1] > -0.2) this.sprintLatch = false;
       g.keys.ShiftLeft = !!this.sprintLatch;
-      const jump = !!(this.D.on && this.D.down && this.D.down.b); g.keys.Space = jump;
+      const jump = !!(this.D.on && this.D.down && this.D.down.stickBtn && !(L.on && L.down && L.down.stickBtn)); g.keys.Space = jump;
       g.keys.KeyC = this.headL[1] < Math.min(1.15, this.stand * 0.62);
       const use = !!(L.on && L.btn[4] > 0.5); g.keys.KeyE = use; g.playerUsing = g.playerUsing || use;
       if (use !== !!this.useHeld) { this.useHeld = use; if (g.zm) g.zm.localUse(use); else if (g.br) g.br.localUse(use); }
       if (T.on && ty < -0.85 && !this.stickUp) { this.stickUp = true; const s = g.streaks && !g.net && g.streaks.ready && Object.keys(g.streaks.ready).find((k) => g.streaks.ready[k] > 0); if (s) g.streaks.use(s); } else if (ty > -0.4) this.stickUp = false;
       if (L.edge.b === 1) { g.pause(); }
-      if (T.on && T.edge.stickBtn === 1 && L.on && L.down && L.down.grip === false) this.stand = this.headL[1];   // click the gun-hand stick to recalibrate standing height
+      if (T.on && L.on && L.down && T.down && L.down.stickBtn && T.down.stickBtn && (T.edge.stickBtn === 1 || L.edge.stickBtn === 1)) { this.stand = this.headL[1]; this.toast('HEIGHT CALIBRATED', 1.2); }   // click both sticks to recalibrate standing height
     }
     this.moveMag = Math.hypot(mv[0], mv[1]);
     if (p.alive && g.state === 'playing') this._hands(dt); else { g.fireHeld = false; g.adsHeld = false; g.vrAim = null; }
@@ -311,19 +311,11 @@ export class VR {
     this.zones = zones;
     for (const H of [D, S]) { const z = H.on ? zone(H) : null; if (z && z !== H.zone) this.buzz(H, 0.15, 18); H.zone = z; }
     const w = p.weapon, kd = g.knifeOut;
-    // ---- gun-hand: draw / holster / switch with the grip
-    if (D.on && D.edge.grip === 1) {
-      const z = D.zone;
-      if (this.nade && this.nade.hand === D) { /* holding a grenade */ }
-      else if (z === 'primary' || z === 'secondary') {
-        const idx = z === 'primary' ? 0 : 1;
-        if (kd) g.stowKnife();
-        if (this.hand0 === 'gun' && p.cur === idx) { this.hand0 = 'none'; this._cancelHold(); this.buzz(D, 0.3, 30); g.sound.cue && g.sound.cue('rustle'); }
-        else { if (p.cur !== idx) { g.switchWeapon(p, idx); p.switchT = Math.min(p.switchT, 0.16); } this.hand0 = 'gun'; this._cancelHold(); this.buzz(D, 0.5, 40); g.sound.switchGun(); }
-      } else if (z === 'knife') {
-        if (kd) { g.stowKnife(); this.hand0 = 'none'; } else { if (this.hand0 === 'gun') this._cancelHold(); g.toggleKnife(); this.hand0 = 'knife'; }
-        this.buzz(D, 0.4, 40);
-      }
+    // ---- gun-hand: grip = draw / hold / drop / holster (hold-to-grip like H3VR, or tap-to-toggle)
+    const hold = this.opt.grab === 'hold';
+    if (D.on) {
+      if (D.edge.grip === 1) this._gripPress(D, p, hold);
+      else if (hold && this.hand0 !== 'none' && !(this.nade && this.nade.hand === D) && (D.edge.grip === -1 || !D.down.grip)) this._gripRelease(D, p);
     }
     if (kd && this.hand0 !== 'knife') this.hand0 = 'knife'; if (!kd && this.hand0 === 'knife') this.hand0 = 'gun';
     const inst = this.hand0 === 'gun' ? this._gunInst(p.cur) : this.hand0 === 'knife' ? this._gunInst('knife') : null; this.heldInst = inst;
@@ -339,6 +331,32 @@ export class VR {
     // ---- recoil spring
     const R = this.rk, two = this.sup.mode === 'foregrip', damp = two ? 26 : 19;
     R.vz += (-170 * R.z - damp * R.vz) * dt; R.z += R.vz * dt; R.vrx += (-190 * R.rx - damp * 1.1 * R.vrx) * dt; R.rx += R.vrx * dt; R.vrz += (-150 * R.rz - damp * R.vrz) * dt; R.rz += R.vrz * dt;
+  }
+  _gripPress(D, p, hold) {
+    const g = this.g, z = D.zone, kd = g.knifeOut;
+    if (this.nade && this.nade.hand === D) return;
+    if (z === 'primary' || z === 'secondary') {
+      const idx = z === 'primary' ? 0 : 1; if (kd) g.stowKnife();
+      if (!hold && this.hand0 === 'gun' && p.cur === idx) { this.hand0 = 'none'; this._cancelHold(); this.buzz(D, 0.3, 30); g.sound.cue && g.sound.cue('rustle'); return; }
+      const inst = this.slotInst[idx]; if (inst) inst.dropped = null;
+      if (p.cur !== idx) { g.switchWeapon(p, idx); p.switchT = Math.min(p.switchT, 0.16); }
+      this.hand0 = 'gun'; this._cancelHold(); this.buzz(D, 0.5, 40); g.sound.switchGun();
+    } else if (z === 'knife') {
+      if (kd) { g.stowKnife(); this.hand0 = 'none'; } else { if (this.hand0 === 'gun') this._cancelHold(); g.toggleKnife(); this.hand0 = 'knife'; }
+      this.buzz(D, 0.4, 40);
+    } else if (this.hand0 === 'none') {                                                                // pick a dropped gun up off the floor
+      let best = -1, bd = 0.35; for (let i = 0; i < 2; i++) { const it = this.slotInst[i]; if (it && it.dropped) { const d = M.dist(D.p, it.pos); if (d < bd) { bd = d; best = i; } } }
+      if (best >= 0) { this.slotInst[best].dropped = null; if (p.cur !== best) { g.switchWeapon(p, best); p.switchT = Math.min(p.switchT, 0.16); } this.hand0 = 'gun'; this.buzz(D, 0.5, 40); g.sound.switchGun(); }
+    }
+  }
+  _gripRelease(D, p) {                                                                                 // let go of what the gun hand holds: back into its holster if you are there, otherwise it falls
+    const g = this.g;
+    if (this.hand0 === 'knife') { g.stowKnife(); this.hand0 = 'none'; return; }
+    const idx = p.cur, zz = this.zones[idx === 0 ? 'primary' : 'secondary'], inst = this.slotInst[idx];
+    this._cancelHold(); this.hand0 = 'none';
+    if (M.dist(D.p, zz.p) < zz.r * 1.25 || !inst) { this.buzz(D, 0.3, 30); g.sound.cue && g.sound.cue('rustle'); return; }
+    inst.dropped = { v: M.mul(D.v, 0.9), w: [(Math.random() - 0.5) * 6, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 6], t: 0 };
+    if (this.sup.mode === 'foregrip') this.sup = { mode: 'free' };
   }
   _cancelHold() { const sup = this.sup; if (sup.mode === 'mag' || sup.mode === 'round' || sup.mode === 'rack') this.sup = { mode: 'free' }; }
 
@@ -369,6 +387,14 @@ export class VR {
     const sight = this._gunWorld(inst, [0, inst.sightY, 0.03]), de = M.dist(sight, head), along = M.dot(M.norm(M.sub(sight, head)), M.fwdOf(M.qMul(M.qYaw(this.rigYaw), this.headQ)));
     const adsK = two && de < 0.36 && along > 0.85 ? 1 : (!two && de < 0.28 && along > 0.9 ? 0.6 : 0);
     g.adsHeld = adsK > 0.5; this.adsK = adsK;
+    // fire selector / safety (B: bolt release when the slide is locked back, otherwise cycles SEMI / AUTO / SAFE)
+    if (this.hand0 === 'gun') {
+      const am = p.ammo[p.cur]; if (!am.fm) am.fm = w.auto ? 'auto' : 'semi'; p.vrSafe = am.fm === 'safe'; p.vrSemi = am.fm === 'semi' && !!w.auto;
+      if (D.edge.b === 1) {
+        if (p.vrNeedCharge && !this._manual(w)) this._chamber(p);
+        else { const list = w.auto ? ['semi', 'auto', 'safe'] : ['semi', 'safe']; am.fm = list[(list.indexOf(am.fm) + 1) % list.length]; p.vrSafe = am.fm === 'safe'; p.vrSemi = am.fm === 'semi' && !!w.auto; this.toast('FIRE MODE: ' + am.fm.toUpperCase(), 1.2); g.sound.click(); this.buzz(D, 0.3, 25); this.wristForce = true; }
+      }
+    } else { p.vrSafe = false; p.vrSemi = false; }
     // trigger
     if (this.hand0 === 'gun') {
       const fire = D.down.trig && !blocked && this.sup.mode !== 'mag' && !(this.nade);
@@ -390,17 +416,24 @@ export class VR {
     if (!S.on) { if (sup.mode === 'mag' || sup.mode === 'round') this.sup = { mode: 'free' }; return; }
     const rel = S.edge.grip === -1, press = S.edge.grip === 1;
     if (press) {
-      const nearFore = inst && this.hand0 === 'gun' && this._nearFore(inst, S), nearRack = inst && this.hand0 === 'gun' && this._nearRack(inst, S);
-      if (zone === 'mags' && inst && this.hand0 === 'gun' && !p.reloading) {
-        const am = p.ammo[p.cur]; const none = inst.noMag;
-        if (am.res > 0 && (none ? am.mag < w.mag : true)) { this.sup = { mode: none ? 'round' : 'mag' }; this.buzz(S, 0.3, 30); g.sound.cue && g.sound.cue('rustle'); this.sup.fresh = true; }
+      const nearFore = inst && this.hand0 === 'gun' && this._nearFore(inst, S), nearRack = inst && this.hand0 === 'gun' && this._nearRack(inst, S), fm = this._floorMagNear(S, w);
+      if (zone === 'mags' && inst && this.hand0 === 'gun' && !p.reloading && !nearFore) {
+        const am = p.ammo[p.cur], none = inst.noMag;
+        if (am.res > 0 && (none ? am.mag < w.mag : true)) { const take = none ? 1 : Math.min(w.mag, am.res); am.res -= take; this.sup = { mode: none ? 'round' : 'mag', rounds: take, wid: w.id }; this.buzz(S, 0.3, 30); g.sound.cue && g.sound.cue('rustle'); }
         else this.toast(am.res > 0 ? 'FULL' : 'NO AMMO', 1);
-      } else if (nearRack && p.vrNeedCharge) { this.sup = { mode: 'rack', z0: this._rackZ(inst, S) }; }
-      else if (nearFore) { this.sup = { mode: 'foregrip' }; this.buzz(S, 0.25, 25); }
+      } else if (nearRack && p.vrNeedCharge && w.cls !== 'shotgun') { this.sup = { mode: 'rack', z0: this._rackZ(inst, S) }; }
+      else if (nearFore) { this.sup = { mode: 'foregrip' }; if (w.cls === 'shotgun') { const z = this._foreZ(inst, S); this.sup.zlo = z; this.sup.zhi = z; } this.buzz(S, 0.25, 25); }
+      else if (fm) { this.drops.splice(this.drops.indexOf(fm), 1); this.group.remove(fm.m); this.sup = { mode: 'mag', rounds: fm.rounds, wid: fm.wid }; this.buzz(S, 0.3, 30); g.sound.cue && g.sound.cue('rustle'); }
     }
+    if (this.sup.mode === 'foregrip' && inst && w.cls === 'shotgun' && p.vrNeedCharge) {                // pump: slide the fore-end back, then forward
+      const sp = this.sup, z = this._foreZ(inst, S); this.pumpOff = Math.max(0, Math.min(0.1, z - sp.zlo));
+      if (!sp.pulled) { sp.zlo = Math.min(sp.zlo, z); if (z - sp.zlo > 0.07) { sp.pulled = true; sp.zhi = z; g.sound.cue && g.sound.cue('boltback'); this.buzz(S, 0.35, 30); } }
+      else { sp.zhi = Math.max(sp.zhi, z); if (sp.zhi - z > 0.05) { this._chamber(p); sp.pulled = false; sp.zlo = z; sp.zhi = z; } }
+    } else this.pumpOff = 0;
+    if (this.sup.mode !== 'rack') this.rackOff = 0;
     if (this.sup.mode === 'foregrip') { if (S.down.grip === false || !inst || this.hand0 !== 'gun' || (!inst.pistol && M.dist(S.p, this._gunWorld(inst, inst.F)) > 0.5) || (inst.pistol && M.dist(S.p, this._gunWorld(inst, inst.G)) > 0.5)) this.sup = { mode: 'free' }; }
     else if (this.sup.mode === 'rack') {
-      const z = this._rackZ(inst, S);
+      const z = this._rackZ(inst, S); this.rackOff = Math.max(0, Math.min(0.08, z - this.sup.z0));
       if (z - this.sup.z0 > 0.07) this.sup.pulled = true;
       if (this.sup.pulled && z - this.sup.z0 < 0.02) { this._chamber(p); this.sup = { mode: 'free' }; }
       if (rel) this.sup = { mode: 'free' };
@@ -409,53 +442,62 @@ export class VR {
     }
     // the off hand squeezing near the gun's mag well with no magazine in it while the gun is empty also grabs from the pouch automatically in assisted mode
   }
+  _manual(w) { return this.opt.manualCycle && (w.cls === 'shotgun' || w.cls === 'sniper'); }                // pump / bolt actions the player cycles by hand
+  _foreZ(inst, S) { return M.dot(M.sub(S.p, inst.pos), M.qRot(inst.q, [0, 0, 1])); }
   _nearFore(inst, S) { return M.dist(S.p, this._gunWorld(inst, inst.pistol ? inst.G : inst.F)) < (inst.pistol ? 0.16 : 0.2); }
   _nearRack(inst, S) { return M.dist(S.p, this._gunWorld(inst, [0, inst.sightY * 0.8, 0.08])) < 0.14; }
   _rackZ(inst, S) { const q = inst.q, b = M.qRot(q, [0, 0, 1]); return M.dot(M.sub(S.p, inst.pos), b); }
   _chamber(p) { p.vrNeedCharge = false; this.g.sound.cue && this.g.sound.cue('boltfwd'); this.buzz(this.S, 0.4, 40); this.slideT = 1; }
   _release(inst, S, p, w) {                                                                           // the off hand lets go while holding a mag / round
-    const g = this.g, am = p.ammo[p.cur], mode = this.sup.mode; this.sup = { mode: 'free' };
-    if (!inst || this.hand0 !== 'gun') { this._dropMag(inst, S, mode); return; }
-    const wp = mode === 'mag' ? this._gunWorld(inst, inst.magC) : this._gunWorld(inst, [0, 0.01, -0.02]), hold = this._holdPos(S, mode);
-    if (M.dist(hold, wp) < (mode === 'mag' ? 0.16 : 0.2)) {
+    const g = this.g, am = p.ammo[p.cur], sup = this.sup, mode = sup.mode, rounds = sup.rounds || 0, wid = sup.wid || w.id; this.sup = { mode: 'free' };
+    const near = inst && this.hand0 === 'gun' && wid === w.id, hold = this._holdPos(S, mode);
+    if (near && M.dist(hold, mode === 'mag' ? this._gunWorld(inst, inst.magC) : this._gunWorld(inst, [0, 0.01, -0.02])) < (mode === 'mag' ? 0.16 : 0.2)) {
       if (mode === 'mag') {
-        if (!am.magOut) { const ch = am.mag > 0 ? 1 : 0; am.res += Math.max(0, am.mag - ch); am.mag = ch; this._dropMag(inst, S, 'old', wp); }       // swapping a magazine that is still in the gun: the old one is kept (rounds back to reserve)
-        const had = am.mag; const take = Math.min(w.mag, am.res); am.mag += take; am.res -= take; am.magOut = false;
-        if (had === 0 && !this.opt.autoCharge) { p.vrNeedCharge = true; this.toast('RACK THE CHARGING HANDLE', 2.2); } else p.vrNeedCharge = false;
+        if (!am.magOut) { const ch = am.mag > 0 ? 1 : 0, out = Math.max(0, am.mag - ch); am.mag = ch; this._dropMag(inst, out, this._gunWorld(inst, inst.magC), M.mul(M.qRot(inst.q, [0, -1, 0]), 1.2)); }   // swapping a magazine that is still in the gun: the old one drops (with its rounds)
+        const had = am.mag, cap = w.mag + (had > 0 ? 1 : 0), put = Math.min(rounds, cap - had); am.mag += put; am.res += rounds - put; am.magOut = false;
+        if (had === 0 && !this.opt.autoCharge) { p.vrNeedCharge = true; this.toast('RACK THE CHARGING HANDLE', 2.2); } else if (!this._manual(w)) p.vrNeedCharge = false;
         g.sound.cue && g.sound.cue('magin'); this.buzz(this.D, 0.5, 60); this.buzz(S, 0.5, 60); this.slideT = had === 0 ? 1 : 0;
-      } else {
-        if (am.mag < w.mag && am.res > 0) { am.mag++; am.res--; g.sound.cue && g.sound.cue('shell'); this.buzz(S, 0.35, 30); p.vrNeedCharge = false; }
-      }
-    } else this._dropMag(inst, S, mode);
+      } else if (am.mag < w.mag) { am.mag += rounds; g.sound.cue && g.sound.cue('shell'); this.buzz(S, 0.35, 30); if (!this._manual(w)) p.vrNeedCharge = false; }
+      else am.res += rounds;
+      return;
+    }
+    const z = this.zones && this.zones.mags;
+    if (z && M.dist(hold, z.p) < z.r * 0.9) { const slot = Math.max(0, p.weapons.findIndex((x) => x && x.id === wid)); p.ammo[slot].res += rounds; g.sound.cue && g.sound.cue('rustle'); this.buzz(S, 0.2, 20); return; }    // back into the pouch
+    this._dropMag(inst || this.heldInst || this._gunInst(p.cur), rounds, hold, M.mul(S.v, 0.8), wid, mode === 'round');
   }
   _holdPos(S, mode) { return M.add(S.p, M.qRot(S.q, [0, 0.03, -0.03])); }
   _eject(inst, p) {
     const g = this.g, am = p.ammo[p.cur], w = p.weapon;
     if (p.reloading) return;
-    if (this.opt.reload === 'assisted') { if (am.mag < w.mag && am.res > 0) { g.startReload(p); this._dropMag(inst, this.S, 'old', this._gunWorld(inst, inst.magC)); this.slideT = 1; g.sound.cue && g.sound.cue('magout'); } return; }
+    if (this.opt.reload === 'assisted') { if (am.mag < w.mag && am.res > 0) { g.startReload(p); this._dropMag(inst, 0, this._gunWorld(inst, inst.magC), [0, -1, 0]); this.slideT = 1; g.sound.cue && g.sound.cue('magout'); } return; }
     if (inst.noMag) { this.buzz(this.D, 0.2, 20); return; }
     if (am.magOut) return;
-    const ch = am.mag > 0 ? 1 : 0; am.res += Math.max(0, am.mag - ch); am.mag = ch; am.magOut = true; if (!ch) p.vrNeedCharge = false;
-    this._dropMag(inst, this.S, 'old', this._gunWorld(inst, inst.magC)); g.sound.cue && g.sound.cue('release'); this.buzz(this.D, 0.5, 40);
+    const ch = am.mag > 0 ? 1 : 0, out = Math.max(0, am.mag - ch); am.mag = ch; am.magOut = true; if (!ch) p.vrNeedCharge = false;
+    this._dropMag(inst, out, this._gunWorld(inst, inst.magC), M.mul(M.qRot(inst.q, [0, -1, 0]), 1.2)); g.sound.cue && g.sound.cue('release'); this.buzz(this.D, 0.5, 40);
   }
-  _dropMag(inst, S, kind, at) {                                                                       // a physical magazine tumbling to the floor (cosmetic)
-    if (!inst) return; const pos = at || M.add(S.p, [0, 0, 0]), m = this._magMesh(inst); if (!m) return;
-    m.position.set(pos[0], pos[1], pos[2]); m.quaternion.set(...(inst.q || M.QI)); this.group.add(m);
-    this.drops.push({ m, v: [(Math.random() - 0.5) * 0.6, -0.3, (Math.random() - 0.5) * 0.6], w: [Math.random() * 6 - 3, Math.random() * 3, Math.random() * 6 - 3], t: 0 });
-    while (this.drops.length > 6) { const d = this.drops.shift(); this.group.remove(d.m); }
+  _dropMag(inst, rounds, at, vel, wid, isRound) {                                                      // a physical magazine (it keeps its rounds) that falls and can be picked up again
+    if (!inst) return; const m = isRound ? new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.055, 8), new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 0.8, roughness: 0.3 })) : this._magMesh(inst); if (!m) return;
+    m.position.set(at[0], at[1], at[2]); m.quaternion.set(...(inst.q || M.QI)); this.group.add(m);
+    const v = vel || [0, -0.3, 0];
+    this.drops.push({ m, v: [v[0] + (Math.random() - 0.5) * 0.5, v[1], v[2] + (Math.random() - 0.5) * 0.5], w: [Math.random() * 6 - 3, Math.random() * 3, Math.random() * 6 - 3], t: 0, rounds, wid: wid || inst.w.id, round: !!isRound });
+    while (this.drops.length > 12) this._returnDrop(this.drops.shift());
   }
+  _returnDrop(d) { this.group.remove(d.m); const p = this.g.player; if (!p || !d.rounds) return; const slot = p.weapons.findIndex((x) => x && x.id === d.wid); if (slot >= 0 && p.ammo[slot]) p.ammo[slot].res += d.rounds; }
+  _floorMagNear(S, w) { let best = null, bd = 0.24; for (const d of this.drops) { if (d.wid !== w.id) continue; const dd = M.dist(S.p, [d.m.position.x, d.m.position.y, d.m.position.z]); if (dd < bd) { bd = dd; best = d; } } return best; }
   _magMesh(inst) {
     if (!inst.mags.length) { if (inst.noMag) return null; return new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.1, 0.05), new THREE.MeshStandardMaterial({ color: 0x222222 })); }
     const grp = new THREE.Group(); for (const e of inst.mags) { const c = e.m.clone(); c.position.set(e.p.x - inst.magC[0], e.p.y - inst.magC[1], e.p.z - inst.magC[2]); c.visible = true; grp.add(c); } return grp;
   }
   _updateDrops(dt, p) {
     for (const d of this.drops) {
-      d.t += dt; d.v[1] -= 9.8 * dt; const m = d.m, floor = p.pos.y + 0.06;
-      m.position.x += d.v[0] * dt; m.position.y += d.v[1] * dt; m.position.z += d.v[2] * dt;
-      if (m.position.y < floor) { m.position.y = floor; d.v[1] *= -0.25; d.v[0] *= 0.5; d.v[2] *= 0.5; d.w = d.w.map((x) => x * 0.4); }
-      m.rotation.x += d.w[0] * dt; m.rotation.y += d.w[1] * dt; m.rotation.z += d.w[2] * dt;
+      d.t += dt; const m = d.m, floor = p.pos.y + 0.04;
+      if (!d.rest) {
+        d.v[1] -= 9.8 * dt; m.position.x += d.v[0] * dt; m.position.y += d.v[1] * dt; m.position.z += d.v[2] * dt;
+        if (m.position.y < floor) { m.position.y = floor; d.v[1] *= -0.25; d.v[0] *= 0.5; d.v[2] *= 0.5; d.w = d.w.map((x) => x * 0.4); if (Math.hypot(d.v[0], d.v[1], d.v[2]) < 0.25) d.rest = true; }
+        m.rotation.x += d.w[0] * dt; m.rotation.y += d.w[1] * dt; m.rotation.z += d.w[2] * dt;
+      }
     }
-    for (let i = this.drops.length - 1; i >= 0; i--) if (this.drops[i].t > 6) { this.group.remove(this.drops[i].m); this.drops.splice(i, 1); }
+    for (let i = this.drops.length - 1; i >= 0; i--) if (this.drops[i].t > 60) { this._returnDrop(this.drops[i]); this.drops.splice(i, 1); }
   }
   _grenade(S, D, dt, p) {
     const g = this.g;
@@ -484,6 +526,7 @@ export class VR {
     const two = this.sup.mode === 'foregrip', f = two ? 0.62 : 1, peak = M.clamp((w.recoil || 0.005) * 520, 0.012, 0.15) * f, R = this.rk;
     R.vz += (0.05 + peak * 3.2) * f * (w.cls === 'pistol' ? 1.2 : 1); R.vrx += peak * 15; R.vrz += (Math.random() - 0.5) * peak * 14; this.slideT = 1; this.shotT = this.g.time;
     this.buzz(this.D, M.clamp(0.35 + peak * 5, 0.3, 1), 55); if (two) this.buzz(this.S, 0.35, 40);
+    if (this._manual(w) && this.g.player.ammo[this.g.player.cur].mag > 0) { this.g.player.vrNeedCharge = true; if (!this.hinted) { this.hinted = true; this.toast(w.cls === 'shotgun' ? 'PUMP THE FORE-END' : 'WORK THE BOLT', 2.5); } }
   }
   onHit() { this.buzz(this.D, 0.15, 14); }
 
@@ -513,7 +556,8 @@ export class VR {
     for (let i = 0; i < 2; i++) {
       const inst = this.slotInst[i]; if (!inst) continue;
       const held = this.hand0 === 'gun' && this.heldInst === inst && D.on;
-      inst.root.visible = alive && (held || true);
+      inst.root.visible = alive;
+      if (inst.dropped && !held) { if (!inst.pos) inst.pos = [0, 0, 0]; this._dropGun(inst, dt, p); continue; }
       if (held) { inst.root.position.set(inst.pos[0], inst.pos[1], inst.pos[2]); inst.root.quaternion.set(...inst.q); this._animateGun(inst, dt, p, true); }
       else {                                                                                       // holstered: primary slung across the back, secondary on the hip
         const z = i === 0 ? body.primary : body.secondary, yaw = this.bodyYaw, q = i === 0 ? M.qMul(M.qYaw(yaw), M.qMul(M.qAxis([0, 0, 1], -0.5 * side), M.qAxis([1, 0, 0], 1.3))) : M.qMul(M.qYaw(yaw), M.qAxis([1, 0, 0], -0.15));
@@ -569,12 +613,23 @@ export class VR {
     this.knifeVis.visible = alive && !this.g.knifeOut; this.knifeVis.position.set(body.knife.p[0], body.knife.p[1], body.knife.p[2]); this.knifeVis.quaternion.set(yq[0], yq[1], yq[2], yq[3]);
   }
   _animateGun(inst, dt, p, held) {
-    const k = this.slideT || 0, since = this.g.time - this.shotT, kick = held && since < 0.12 ? Math.sin(Math.PI * Math.min(1, since / 0.12)) : 0;
-    for (const e of inst.slides) e.m.position.z = e.p.z + 0.028 * kick; for (const e of inst.bolts) e.m.position.z = e.p.z + 0.02 * kick;
-    { const am = this.g.player.ammo[this.g.player.cur]; for (const e of inst.mags) e.m.visible = !(held && am.magOut && inst === this.heldInst); }
+    const am = p.ammo[p.cur], since = this.g.time - this.shotT, kick = held && since < 0.12 ? Math.sin(Math.PI * Math.min(1, since / 0.12)) : 0;
+    const locked = held && am.mag === 0 && inst === this.heldInst, rack = held ? (this.rackOff || 0) / 0.07 : 0, k = Math.max(kick, locked ? 1 : 0, p.vrNeedCharge && held && this.opt.manualCycle ? 0 : 0, rack);
+    for (const e of inst.slides) e.m.position.z = e.p.z + 0.028 * k; for (const e of inst.bolts) e.m.position.z = e.p.z + 0.02 * Math.max(k, p.vrNeedCharge && held && inst.w.cls === 'sniper' ? 0.6 : 0);
+    const pk = held ? (this.pumpOff || 0) / 0.08 : 0; for (const e of inst.pumps) e.m.position.z = e.p.z + 0.07 * pk;
+    for (const e of inst.mags) e.m.visible = !(held && am.magOut && inst === this.heldInst);
     if (held) { inst.flash.visible = this.g.flashT > 0 && this.hand0 === 'gun'; if (inst.flash.visible) { inst.flash.rotation.z = Math.random() * 6.28; } }
     else inst.flash.visible = false;
     if (inst.lens) inst.lens.visible = held && this.adsK > 0 || (held && M.dist(this.head, inst.pos) < 0.6);
+  }
+  _dropGun(inst, dt, p) {                                                                              // a dropped gun falls, bounces and lies there; after 10 s it goes back to its holster
+    const d = inst.dropped; d.t += dt; if (!d.rest) {
+      d.v[1] -= 9.8 * dt; inst.pos = M.add(inst.pos, M.mul(d.v, dt)); const floor = p.pos.y + 0.05;
+      if (inst.pos[1] < floor) { inst.pos[1] = floor; d.v[1] *= -0.2; d.v[0] *= 0.55; d.v[2] *= 0.55; d.w = d.w.map((x) => x * 0.35); if (Math.hypot(d.v[0], d.v[1], d.v[2]) < 0.3) d.rest = true; }
+      const wl = Math.hypot(d.w[0], d.w[1], d.w[2]); if (wl > 1e-3) inst.q = M.qNorm(M.qMul(M.qAxis(d.w, wl * dt), inst.q));
+    }
+    if (d.t > 10) inst.dropped = null;
+    inst.root.position.set(inst.pos[0], inst.pos[1], inst.pos[2]); inst.root.quaternion.set(inst.q[0], inst.q[1], inst.q[2], inst.q[3]); this._animateGun(inst, dt, p, false);
   }
 
   // ------------------------------------------------------------------ HUD panels
@@ -589,7 +644,7 @@ export class VR {
     const w = p.weapon, am = p.ammo[p.cur], hp = Math.max(0, Math.round(p.hp));
     this.wrist.draw((c, W, H) => {
       c.fillStyle = 'rgba(8,10,8,0.72)'; rrect(c, 4, 4, W - 8, H - 8, 18); c.fill(); c.strokeStyle = 'rgba(242,169,59,0.9)'; c.lineWidth = 3; c.stroke();
-      c.fillStyle = '#c9c6b8'; c.font = `600 26px ${FONT}`; c.textAlign = 'left'; c.fillText((g.knifeOut ? g.knifeW().name : w.name || '').toUpperCase(), 22, 40);
+      c.fillStyle = '#c9c6b8'; c.font = `600 26px ${FONT}`; c.textAlign = 'left'; c.fillText((g.knifeOut ? g.knifeW().name : w.name || '').toUpperCase(), 22, 40); if (!g.knifeOut && am.fm) { c.textAlign = 'right'; c.fillStyle = am.fm === 'safe' ? '#ff5a3d' : '#ffc462'; c.fillText(am.fm.toUpperCase(), W - 22, 40); c.textAlign = 'left'; }
       c.fillStyle = am.mag <= Math.ceil(w.mag * 0.25) ? '#ff5a3d' : '#fff'; c.font = `700 96px ${FONT}`; c.fillText(String(am.mag), 22, 132); const mw = c.measureText(String(am.mag)).width;
       c.fillStyle = '#b8b5a8'; c.font = `600 44px ${FONT}`; c.fillText('/ ' + am.res, 34 + mw, 132);
       c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(22, 150, W - 44, 14); c.fillStyle = hp < 35 ? '#ff5a3d' : '#7dffa0'; c.fillRect(22, 150, (W - 44) * Math.max(0, Math.min(1, hp / 100)), 14);
@@ -618,6 +673,8 @@ export class VR {
       { id: 'moveRel', label: 'Move direction', val: this.opt.moveRel === 'head' ? 'Head' : 'Controller' },
       { id: 'reload', label: 'Reloading', val: this.opt.reload === 'physical' ? 'Physical' : 'Assisted (A)' },
       { id: 'autoCharge', label: 'Auto charging handle', val: this.opt.autoCharge ? 'On' : 'Off' },
+      { id: 'grab', label: 'Grabbing', val: this.opt.grab === 'hold' ? 'Hold grip (H3VR)' : 'Tap to toggle' },
+      { id: 'manualCycle', label: 'Pump / bolt by hand', val: this.opt.manualCycle ? 'On' : 'Off' },
       { id: 'hand', label: 'Gun hand', val: this.opt.hand === 'left' ? 'Left' : 'Right' },
       { id: 'comfort', label: 'Comfort vignette', val: this.opt.comfort ? 'On' : 'Off' },
       { id: 'quality', label: 'Quality', val: this.opt.quality === 'high' ? 'High (shadows)' : 'Performance' },
@@ -651,6 +708,7 @@ export class VR {
       case 'exit': this.exit(); break; case 'quit': this.page = null; h.menu && h.menu(); break;
       case 'deploy': case 'again': this.page = null; h.deploy && h.deploy(); break; case 'zombies': this.page = null; h.zombies && h.zombies(); break;
       case 'turn': cyc('turn', ['snap', 'smooth', 'off']); break; case 'moveRel': cyc('moveRel', ['head', 'hand']); break; case 'reload': cyc('reload', ['physical', 'assisted']); break;
+      case 'grab': cyc('grab', ['hold', 'toggle']); break; case 'manualCycle': o.manualCycle = !o.manualCycle; h.save && h.save(o); break;
       case 'autoCharge': o.autoCharge = !o.autoCharge; h.save && h.save(o); break; case 'hand': cyc('hand', ['right', 'left']); this.holdQ = M.QI; break;
       case 'comfort': o.comfort = !o.comfort; h.save && h.save(o); break; case 'quality': cyc('quality', ['perf', 'high']); this.toast('Quality applies next time you enter VR', 2.5); break; case 'haptics': o.haptics = !o.haptics; h.save && h.save(o); break;
     }

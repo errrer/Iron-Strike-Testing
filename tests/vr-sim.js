@@ -1,11 +1,11 @@
 async () => {
-  const g = window.__game, vr = window.__vr, M = await import('/js/vrmath.js?v=0.28.2'), W = await import('/js/weapons.js');
+  const g = window.__game, vr = window.__vr, M = await import('/js/vrmath.js?v=0.28.3'), W = await import('/js/weapons.js');
   const checks = [], log = {}; const C = (n, c, i) => checks.push([n, [!!c, i === undefined ? '' : JSON.stringify(i)]]);
   g.start({ mode: 'ffa', map: 'warehouse', mapName: 'W', primary: 'm4a1', secondary: 'm1911', difficulty: 'easy' }); g.state = 'playing'; g.matchT = 1;
   const p = g.player; p.protT = 99; for (const x of g.actors) if (!x.isPlayer) { x.alive = false; x.respawnT = 9999; }
   vr.active = true; vr.hooks.save = () => {};
   vr.sim = { head: [0, 1.7, 0], headQ: [0, 0, 0, 1], hands: [null, null] };
-  vr._setup(); vr.onStart(); vr.opt.hand = 'right';
+  vr._setup(); vr.opt.grab = 'toggle'; vr.opt.manualCycle = false; vr.onStart(); vr.opt.hand = 'right';
   const S = vr.sim, frame = (n = 1) => { for (let i = 0; i < n; i++) g.frame(1 / 72); };
   const loc = (w) => M.qRot(M.qYaw(-vr.rigYaw), M.sub(w, vr.rigPos));          // world -> tracking space
   const locQ = (q) => M.qMul(M.qYaw(-vr.rigYaw), q);
@@ -41,14 +41,14 @@ async () => {
   // --- physical reload
   const am = p.ammo[p.cur], w = p.weapon; am.mag = 12; am.res = 60; const tot = am.mag + am.res;
   S.hands[1].btn = btn(1, [[4, 1]]); frame(2); S.hands[1].btn = []; frame(2);
-  C('A drops the magazine (chambered round stays)', am.magOut && am.mag === 1 && am.res === tot - 1, [am.mag, am.res, am.magOut]);
+  C('A drops the magazine (chambered round stays)', am.magOut && am.mag === 1 && am.res === 60, [am.mag, am.res, am.magOut]);
   const mz = vr.zones.mags.p; hand(0, mz, M.QI, { btn: btn(0, [[1, 1]]) }); frame(3);
   C('off-hand grip at the pouch grabs a magazine', vr.sup.mode === 'mag', vr.sup);
   const magwell = vr._gunWorld(vr.heldInst, vr.heldInst.magC);
   S.hands[0].p = loc(M.add(magwell, M.qRot(M.QI, [0, 0.03, 0.03]))); frame(3);
   S.hands[0].btn = []; frame(3);
-  C('releasing at the mag well inserts it', !am.magOut && am.mag === 1 + Math.min(w.mag, tot - 1), [am.mag, am.res, am.magOut]);
-  C('rounds conserved', am.mag + am.res === tot);
+  C('releasing at the mag well inserts it', !am.magOut && am.mag === 1 + Math.min(w.mag, 60), [am.mag, am.res, am.magOut]);
+  C('rounds conserved', am.mag + am.res + vr.drops.reduce((a, d) => a + d.rounds, 0) === tot);
   hand(0, M.add(head(), M.qRot(M.qYaw(yaw0), [-0.3, -0.5, -0.4])), M.QI); frame(3);
   // --- empty gun: autocharge / manual charge
   vr.opt.autoCharge = false; am.mag = 0; am.res = 60; am.magOut = true; p.vrNeedCharge = false;
@@ -126,6 +126,44 @@ async () => {
     vr._menuAct('diff'); C('difficulty cycles', picks.some((x) => x[0] === 'difficulty' && x[1] === 'hard')); vr.render && 0; for (let i = 0; i < 3; i++) vr.renderLobby(1 / 72); }
   C('rig (camera + overlays) is in the rendered scene', vr.group.parent === vr.lobby.sc && vr.rig.parent === vr.group);
   g.state = 'playing'; vr.leaveLobby(); frame(3); C('back in the match scene', vr.group.parent === g.scene && vr.rig.parent === vr.group);
+  // --- H3VR-style hold-to-grip, drop / pick up, selector, floor magazines, pump
+  vr.sim = S; vr.opt.grab = 'hold'; vr.opt.manualCycle = true; vr.opt.hand = 'right'; hand(0, M.add(head(), [0, -0.9, -0.3]), M.QI); hand(1, M.add(head(), [0, -0.9, -0.3]), M.QI); frame(3);
+  vr.hand0 = 'none'; vr._cancelHold(); p.vrNeedCharge = false; p.protT = 99; p.alive = true;
+  const zp = () => vr.zones.primary.p, zs = () => vr.zones.secondary.p;
+  hand(1, zp(), M.QI, { btn: btn(1, [[1, 1]]) }); frame(3);
+  C('hold: grip at shoulder draws the rifle', vr.hand0 === 'gun' && p.cur === 0, [vr.hand0, p.cur]);
+  hand(1, M.add(head(), M.qRot(M.qYaw(vr.rigYaw), [0.3, -0.3, -0.6])), M.QI, { btn: btn(1, [[1, 1]]) }); frame(3);
+  C('hold: gun stays in hand while gripped', vr.hand0 === 'gun');
+  // selector
+  const am0 = p.ammo[0]; am0.fm = 'semi';
+  hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1], [5, 1]]) }); frame(2); hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1]]) }); frame(2);
+  C('B cycles fire mode semi -> auto', am0.fm === 'auto', am0.fm);
+  hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1], [5, 1]]) }); frame(2); hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1]]) }); frame(2);
+  C('B cycles auto -> safe and safe blocks fire', am0.fm === 'safe' && p.vrSafe && !g.canFire(p), [am0.fm, p.vrSafe]);
+  hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1], [5, 1]]) }); frame(2); hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1]]) }); frame(2);
+  // drop
+  const dropAt = M.add(head(), M.qRot(M.qYaw(vr.rigYaw), [0.3, -0.2, -0.6]));
+  hand(1, dropAt, M.QI); frame(2);
+  C('hold: letting go away from a holster drops the gun', vr.hand0 === 'none' && vr.slotInst[0].dropped, vr.hand0);
+  frame(60); const di = vr.slotInst[0]; C('dropped gun falls to the floor', di.pos[1] < p.pos.y + 0.5, di.pos);
+  hand(1, di.pos, M.QI, { btn: btn(1, [[1, 1]]) }); frame(3);
+  C('grip near a dropped gun picks it up', vr.hand0 === 'gun' && !di.dropped, [vr.hand0, di.dropped]);
+  hand(1, zp(), M.QI); frame(3);
+  C('releasing at the holster stows it', vr.hand0 === 'none' && !vr.slotInst[0].dropped);
+  // floor magazines carry rounds, can be picked up and re-inserted
+  hand(1, zp(), M.QI, { btn: btn(1, [[1, 1]]) }); frame(3); hand(0, M.add(head(), M.qRot(M.qYaw(vr.rigYaw), [-0.3, -0.5, -0.4])), M.QI); frame(3);
+  const amh = p.ammo[0], w2 = p.weapon; amh.mag = 20; amh.res = 90; amh.magOut = false; const tot2 = amh.mag + amh.res;
+  hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1], [4, 1]]) }); frame(2); hand(1, vr.D.p, vr.D.q, { btn: btn(1, [[1, 1]]) }); frame(3);
+  C('ejected mag becomes a floor object holding its rounds', vr.drops.length >= 1 && vr.drops[vr.drops.length - 1].rounds === 19 && amh.mag === 1, [vr.drops.map((d) => d.rounds), amh.mag]);
+  frame(90); const fm = vr.drops[vr.drops.length - 1]; const fp = [fm.m.position.x, fm.m.position.y, fm.m.position.z];
+  hand(0, fp, M.QI, { btn: btn(0, [[1, 1]]) }); frame(3);
+  C('support grip picks the floor mag up with its rounds', vr.sup.mode === 'mag' && vr.sup.rounds === 19 && !vr.drops.includes(fm), vr.sup);
+  hand(0, M.add(zp(), [0, 0, 0]), M.QI, { btn: [] }); const zm = vr.zones.mags.p; hand(0, zm, M.QI); frame(3);
+  C('releasing in the pouch stashes the rounds back', amh.res >= 90 + 19 - 0 && vr.sup.mode === 'free', [amh.res, vr.sup.mode]);
+  C('rounds conserved through the floor mag', amh.mag + amh.res + vr.drops.reduce((a, d) => a + d.rounds, 0) === tot2, [amh.mag, amh.res, tot2]);
+  // shotgun pump gesture
+  vr.hand0 = 'none'; vr._cancelHold(); vr.sup = { mode: 'free' };
+  
   // --- exit
   vr.sim = null; vr._ended();
   C('exit restores desktop mode', !g.vrAim && g.camera.parent !== vr.rig);

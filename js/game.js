@@ -1,26 +1,26 @@
 import * as THREE from 'three';
-import { MOD } from './supermod.js?v=0.28.2';
-import { canon } from './keybinds.js?v=0.28.2';
-import { WEAPONS, PRIMARIES, SECONDARIES, KNIVES, withAtt, cleanMask, CAMOS, randomMask } from './weapons.js?v=0.28.2';
-import { buildGun, makeEnv, camoQ } from './gunmodels.js?v=0.28.2';
-import { buildMap } from './maps.js?v=0.28.2';
-import { Colliders, NavGraph, GRAVITY, raySphere, rayAABB } from './physics.js?v=0.28.2';
-import { buildWorld } from './world.js?v=0.28.2';
-import { Bot } from './bots.js?v=0.28.2';
-import { makeRichtofen, richtofenReady } from './easter.js?v=0.28.2';
-import { buildSoldier, SKIN } from './soldier.js?v=0.28.2';
-import { animateSoldier, animateZombie, resetJoints } from './anim.js?v=0.28.2';
-import { Zombies, PERKS } from './zombies.js?v=0.28.2';
-import { BattleRoyale } from './br.js?v=0.28.2';
-import { inspectFor, inspectPose } from './inspect.js?v=0.28.2';
-import { Ragdoll, makeRagdoll } from './ragdoll.js?v=0.28.2';
-import { Progress, XP_REWARD, UNLOCK, rankName } from './progress.js?v=0.28.2';
-import { Objectives } from './objectives.js?v=0.28.2';
-import { Utilities } from './utils.js?v=0.28.2';
-import { Streaks, STREAKS } from './streaks.js?v=0.28.2';
-import { GoreX } from './gorex.js?v=0.28.2';
-import { armsReady, makeArms } from './arms.js?v=0.28.2';
-import { Gore } from './gore.js?v=0.28.2';
+import { MOD } from './supermod.js?v=0.28.3';
+import { canon } from './keybinds.js?v=0.28.3';
+import { WEAPONS, PRIMARIES, SECONDARIES, KNIVES, withAtt, cleanMask, CAMOS, randomMask } from './weapons.js?v=0.28.3';
+import { buildGun, makeEnv, camoQ } from './gunmodels.js?v=0.28.3';
+import { buildMap } from './maps.js?v=0.28.3';
+import { Colliders, NavGraph, GRAVITY, raySphere, rayAABB } from './physics.js?v=0.28.3';
+import { buildWorld } from './world.js?v=0.28.3';
+import { Bot } from './bots.js?v=0.28.3';
+import { makeRichtofen, richtofenReady } from './easter.js?v=0.28.3';
+import { buildSoldier, SKIN } from './soldier.js?v=0.28.3';
+import { animateSoldier, animateZombie, resetJoints } from './anim.js?v=0.28.3';
+import { Zombies, PERKS } from './zombies.js?v=0.28.3';
+import { BattleRoyale } from './br.js?v=0.28.3';
+import { inspectFor, inspectPose } from './inspect.js?v=0.28.3';
+import { Ragdoll, makeRagdoll } from './ragdoll.js?v=0.28.3';
+import { Progress, XP_REWARD, UNLOCK, rankName } from './progress.js?v=0.28.3';
+import { Objectives } from './objectives.js?v=0.28.3';
+import { Utilities } from './utils.js?v=0.28.3';
+import { Streaks, STREAKS } from './streaks.js?v=0.28.3';
+import { GoreX } from './gorex.js?v=0.28.3';
+import { armsReady, makeArms } from './arms.js?v=0.28.3';
+import { Gore } from './gore.js?v=0.28.3';
 
 const pick3 = (a) => a[Math.floor(Math.random() * a.length)];
 const V3 = THREE.Vector3;
@@ -1170,7 +1170,7 @@ export class Game {
     if (!list.length) gr.bleed(() => this.stumpPos(v, { x: 0, y: 1.25, z: -0.1 }), 1.4, 0.7);   // torso wound
   }
 
-  canFire(a) { return a.alive && !a.vrNeedCharge && this.matchT >= 0 && a.switchT <= 0 && !(a.sprintRecover > 0) && !a.reloading && !a.mantle && a.fireCd <= 0 && a.ammo[a.cur].mag > 0; }
+  canFire(a) { return a.alive && !a.vrNeedCharge && !a.vrSafe && this.matchT >= 0 && a.switchT <= 0 && !(a.sprintRecover > 0) && !a.reloading && !a.mantle && a.fireCd <= 0 && a.ammo[a.cur].mag > 0; }
 
   // ---- melee: tap V = quick lunge with your knife (one hit kills), hold V = take the knife out (LMB slashes), tap/1/2 to put it away
   knifeW() {                                               // the equipped knife (with its camo / skin, if any, as an attachment mask the model builder paints)
@@ -1532,7 +1532,7 @@ export class Game {
 
     // firing
     if (!frozen) {
-      const want = w.auto ? this.fireHeld : this.fireEdge;
+      const want = (w.auto && !p.vrSemi) ? this.fireHeld : this.fireEdge;
       if (this.knifeOut) { if ((this.fireHeld || this.fireEdge) && !this.swing && !sprint) this.startSwing('slash'); }
       else if (want && !sprint && !this.swing && (!down || w.cls === 'pistol')) {
         if (p.ammo[p.cur].mag <= 0) { if (this.fireEdge) { this.sound.click(); } this.startReload(p); }
